@@ -6,8 +6,10 @@ import WorkClip from '../components/WorkClip.astro';
 import BeforeAfter from '../components/BeforeAfter.astro';
 import LiteYouTube from '../components/LiteYouTube.astro';
 import Credits from '../components/Credits.astro';
+import StillsLightbox from '../components/StillsLightbox.astro';
+import WorksTimeline from '../components/WorksTimeline.astro';
 import { localePath, t, type Lang } from '../i18n/t';
-import { handleUrl, type Work } from '../lib/works';
+import { getWorks, handleUrl, type Work } from '../lib/works';
 import { workTransitionName } from '../lib/slider';
 import { hasVietnamese } from '../lib/vietnamese';
 import { SITE } from '../site';
@@ -20,6 +22,8 @@ interface Props {
 }
 const { lang, work, prev, next } = Astro.props;
 const d = work.data;
+const works = await getWorks(lang);
+const at = works.findIndex((w) => w.slug === work.slug);
 const { Content } = await render(lang === 'vi' && work.viEntry ? work.viEntry : work.entry);
 // The clip's poster is the LCP: preload it at high priority (same params as WorkClip, same URL).
 // Still-only works show the cover as an <img>, so it gets one file per screen size.
@@ -31,6 +35,9 @@ const heroSet = (
   )
 ).join(', ');
 const HERO_SIZES = '(min-width: 1440px) 1376px, 100vw'; // the container's inner width
+const fullStills = await Promise.all(
+  work.stills.map((img) => getImage({ src: img, width: Math.min(2400, img.width), format: 'webp', quality: 86 })),
+);
 const og = await getImage({ src: d.cover, width: 1200, height: 630, fit: 'cover', format: 'jpg', quality: 80 });
 const path = `/works/${work.slug}/`;
 // Section indexes [01] [02] … count only the sections this work actually has.
@@ -90,19 +97,20 @@ const jsonLd = {
     </header>
 
     <div class="work-clip container">
-      {
-        work.clip ? (
-          <WorkClip
-            mp4={work.clip.mp4}
-            webm={work.clip.webm}
-            poster={d.cover}
-            label={t(lang, 'work.clipLabel', { title: work.title })}
-            eager
-          />
-        ) : (
-          <img class="work-cover" src={lcpPoster.src} srcset={heroSet} sizes={HERO_SIZES} alt={work.title} width="1280" height="720" fetchpriority="high" />
-        )
-      }
+        {
+          work.clip ? (
+            <WorkClip
+              mp4={work.clip.mp4}
+              webm={work.clip.webm}
+              poster={d.cover}
+              label={t(lang, 'work.clipLabel', { title: work.title })}
+              pausedLabel={t(lang, 'work.clipPaused')}
+              eager
+            />
+          ) : (
+            <img class="work-cover" src={lcpPoster.src} srcset={heroSet} sizes={HERO_SIZES} alt={work.title} width="1280" height="720" fetchpriority="high" />
+          )
+        }
     </div>
     {/* The images further down wait for the cover, so they never share its bandwidth. Without JS
         they just load lazily. */}
@@ -126,7 +134,13 @@ const jsonLd = {
             <div>
               <dt class="mono muted">{m.k}</dt>
               <dd>
-                {handleUrl(m.v) ? <a href={handleUrl(m.v)!}>{m.v}</a> : m.v}
+                {handleUrl(m.v) ? (
+                  <a href={handleUrl(m.v)!} target="_blank" rel="noopener">
+                    {m.v} <span aria-hidden="true">↗</span>
+                  </a>
+                ) : (
+                  m.v
+                )}
               </dd>
             </div>
           ))
@@ -145,18 +159,35 @@ const jsonLd = {
             {t(lang, 'work.stills')}
           </h2>
           <div class="stills">
-            {work.stills.map((img, i) => (
-              <span class="still reveal" style={`aspect-ratio: ${img.width} / ${img.height}`}>
-                <Image
-                  src={img}
-                  alt={`${work.title} — ${t(lang, 'work.stills')} ${i + 1}`}
-                  widths={[640, 1024, 1600, 2400]}
-                  sizes={i % 3 === 0 ? HERO_SIZES : '(min-width: 1440px) 680px, (min-width: 900px) 50vw, 100vw'}
-                  loading="lazy"
-                />
-              </span>
-            ))}
+            {work.stills.map((img, i) => {
+              const stillAlt = `${work.title} — ${t(lang, 'work.stills')} ${i + 1}`;
+              return (
+                <button
+                  type="button"
+                  class="still reveal"
+                  style={`aspect-ratio: ${img.width} / ${img.height}`}
+                  aria-label={t(lang, 'work.openStill', { index: i + 1, total: work.stills.length })}
+                  data-still-trigger
+                  data-still-src={fullStills[i]!.src}
+                  data-still-alt={stillAlt}
+                  data-still-w={img.width}
+                  data-still-h={img.height}
+                >
+                  <Image
+                    src={img}
+                    alt={stillAlt}
+                    widths={[640, 1024, 1600, 2400]}
+                    sizes={i % 3 === 0 ? HERO_SIZES : '(min-width: 1440px) 680px, (min-width: 900px) 50vw, 100vw'}
+                    loading="lazy"
+                  />
+                  <span class="still-cue mono" aria-hidden="true">
+                    [{String(i + 1).padStart(2, '0')}] +
+                  </span>
+                </button>
+              );
+            })}
           </div>
+          <StillsLightbox lang={lang} title={work.title} />
         </section>
       )
     }
@@ -198,10 +229,8 @@ const jsonLd = {
       )
     }
 
-    <div class="container pager-rule">
-      <hr class="slash-rule" />
-    </div>
     <nav class="work-pager container" aria-label={t(lang, 'work.back')}>
+      <WorksTimeline lang={lang} works={works} current={at} links />
       <a class="pager-next reveal" href={localePath(lang, `/works/${next.slug}/`)} rel="next">
         <Image
           class:list={['pager-cover', next.data.coverSquare && 'is-whole']}
@@ -213,7 +242,7 @@ const jsonLd = {
           quality={70}
           loading="lazy"
         />
-        <span class="mono"><span class="tag">{t(lang, 'work.next')} →</span></span>
+        <span class="mono muted">{t(lang, 'work.next')} <span aria-hidden="true">→</span></span>
         <span class="pager-title">{next.title}</span>
       </a>
       <a class="pager-prev mono muted" href={localePath(lang, `/works/${prev.slug}/`)} rel="prev">
@@ -237,6 +266,7 @@ const jsonLd = {
   }
   .work-title {
     font-size: var(--step-4);
+    text-transform: uppercase;
     /* the one deliberate break: the title runs slightly past the text column */
     margin-left: -0.04em;
   }
@@ -248,7 +278,7 @@ const jsonLd = {
     height: auto;
     aspect-ratio: 16 / 9;
     object-fit: cover;
-    background: var(--raised);
+    background: var(--bg);
   }
 
   .work-body {
@@ -260,20 +290,32 @@ const jsonLd = {
     .work-body {
       grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
       gap: var(--s-8);
+      align-items: start;
     }
   }
   .work-meta {
     display: grid;
-    gap: var(--s-4);
     align-content: start;
   }
+  .work-meta > div {
+    display: grid;
+    grid-template-columns: minmax(6.5rem, auto) 1fr;
+    align-items: baseline;
+    gap: var(--s-4);
+    padding-block: var(--s-3);
+    border-top: 1px solid var(--line);
+  }
+  .work-meta > div:last-child {
+    border-bottom: 1px solid var(--line);
+  }
   .work-meta dd {
-    margin: 2px 0 0;
+    margin: 0;
   }
   .work-text {
-    max-width: var(--measure);
-    font-size: var(--step-1);
-    line-height: 1.55;
+    max-width: 54ch;
+    font-size: var(--step-0);
+    line-height: var(--leading-body);
+    padding-top: var(--s-3);
   }
   .work-text :global(p + p) {
     margin-top: 1em;
@@ -301,13 +343,53 @@ const jsonLd = {
     }
   }
   .still {
+    position: relative;
     display: block;
+    width: 100%;
+    padding: 0;
+    overflow: hidden;
     background: var(--raised);
+    border: 1px solid var(--line);
+    cursor: zoom-in;
+    transition:
+      border-color var(--t-fast) var(--ease),
+      transform 120ms var(--ease);
+  }
+  .still:is(:hover, :focus-visible) {
+    border-color: var(--line-strong);
   }
   .still :global(img) {
     display: block;
     width: 100%;
     height: auto;
+  }
+  .still-cue {
+    position: absolute;
+    right: var(--s-3);
+    bottom: var(--s-3);
+    padding: 2px var(--s-2);
+    background: rgb(12 12 12 / 0.78);
+    border: 1px solid var(--line-strong);
+    color: var(--text);
+    opacity: 0;
+    transform: translateY(4px);
+    pointer-events: none;
+    transition:
+      opacity var(--t-fast) var(--ease),
+      transform var(--t-fast) var(--ease),
+      border-color var(--t-fast) var(--ease);
+  }
+  .still:focus-visible .still-cue {
+    opacity: 1;
+    transform: none;
+    border-color: var(--accent);
+  }
+  @media (hover: hover) {
+    .still:hover .still-cue {
+      opacity: 1;
+      transform: none;
+      border-color: var(--accent);
+    }
   }
   .work:global(.hero-first) :global(:is(.still img, .breakdown-video img, .pager-cover, .yt-poster img)) {
     display: none;
@@ -339,9 +421,6 @@ const jsonLd = {
   .work-pager {
     display: grid;
     gap: var(--s-5);
-    margin-top: var(--s-5);
-  }
-  .pager-rule {
     margin-top: var(--s-10);
   }
   .pager-next {
@@ -354,7 +433,6 @@ const jsonLd = {
     overflow: hidden;
     isolation: isolate;
     text-decoration: none;
-    border-top: 1px solid var(--line);
   }
   /* The next cover sits dark behind the title and opens up on hover or focus. */
   .pager-next :global(.pager-cover) {
@@ -365,10 +443,7 @@ const jsonLd = {
     height: 100%;
     object-fit: cover;
     opacity: 0.18;
-    transform: scale(1.04);
-    transition:
-      opacity var(--t-slow) var(--ease),
-      transform var(--t-slow) var(--ease);
+    transition: opacity var(--t-slow) var(--ease);
   }
   /* Art with its title across it is never cropped. */
   .pager-next :global(.pager-cover.is-whole) {
@@ -384,9 +459,9 @@ const jsonLd = {
   }
   .pager-next:is(:hover, :focus-visible) :global(.pager-cover) {
     opacity: 0.6;
-    transform: scale(1);
   }
   .pager-title {
+    text-transform: uppercase;
     font-size: var(--step-4);
     font-weight: 500;
     letter-spacing: var(--tracking-display);

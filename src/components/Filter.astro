@@ -30,32 +30,71 @@ const slug = (c: string) => c.toLowerCase();
       </label>
     ))
   }
+  <span class="filter-bar" aria-hidden="true" data-filter-bar></span>
 </fieldset>
 
 <script>
   const filter = document.querySelector<HTMLFieldSetElement>('[data-filter]');
   if (filter) {
+    const bar = filter.querySelector<HTMLElement>('[data-filter-bar]');
     const want = new URLSearchParams(location.search).get('cat')?.toLowerCase();
     const radio = want && filter.querySelector<HTMLInputElement>(`input[value="${CSS.escape(want)}"]`);
     if (radio) radio.checked = true;
+
+    const place = (animate: boolean) => {
+      if (!bar) return;
+      const checked = filter.querySelector<HTMLInputElement>('input:checked');
+      const span = checked?.nextElementSibling as HTMLElement | null;
+      if (!span) return;
+      const fr = filter.getBoundingClientRect();
+      const sr = span.getBoundingClientRect();
+      if (!animate) bar.style.transition = 'none';
+      bar.style.transform = `translate3d(${(sr.left - fr.left).toFixed(1)}px, ${(sr.bottom - fr.top - 2).toFixed(1)}px, 0) scaleX(${(sr.width / 100).toFixed(4)})`;
+      bar.style.opacity = '1';
+      if (!animate) {
+        bar.getBoundingClientRect(); // flush initial state so the first user click animates cleanly
+        bar.style.transition = '';
+      }
+      filter.classList.add('has-bar');
+    };
+
+    place(false);
+    document.fonts?.ready.then(() => place(false));
+    new ResizeObserver(() => place(false)).observe(filter);
+
     filter.addEventListener('change', (event) => {
       const value = (event.target as HTMLInputElement).value;
       const url = new URL(location.href);
       if (value === 'all') url.searchParams.delete('cat');
       else url.searchParams.set('cat', value);
       history.replaceState(null, '', url);
+      requestAnimationFrame(() => place(true));
     });
   }
 </script>
 
 <style>
   .filter {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     gap: var(--s-2) var(--s-5);
     margin: 0;
     padding: 0;
     border: 0;
+  }
+  /* Sliding 2 px accent bar (transform-only; base unit 100 px scaled to active label width). */
+  .filter-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100px;
+    height: 2px;
+    background: var(--accent);
+    transform-origin: left center;
+    opacity: 0;
+    pointer-events: none;
+    transition: transform var(--t-mid) var(--ease);
   }
   label {
     position: relative;
@@ -69,20 +108,28 @@ const slug = (c: string) => c.toLowerCase();
     width: 1px;
     height: 1px;
   }
-  span {
+  label > span {
     border-bottom: 1px solid transparent;
     padding-bottom: 2px;
+    transition: color var(--t-fast) var(--ease);
   }
   sup {
     font-size: 0.75em;
     vertical-align: super;
     line-height: 0;
     color: var(--muted);
+    transition: color var(--t-fast) var(--ease);
   }
   input:checked + span {
     color: var(--text);
     border-bottom: 2px solid var(--accent);
     padding-bottom: 1px;
+  }
+  .filter:global(.has-bar) input:checked + span {
+    border-bottom-color: transparent;
+  }
+  input:checked + span sup {
+    color: var(--accent);
   }
   input:focus-visible + span {
     outline: 2px solid var(--accent);

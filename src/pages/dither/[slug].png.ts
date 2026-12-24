@@ -16,6 +16,7 @@ export const getStaticPaths = (async () => {
 }) satisfies GetStaticPaths;
 
 export const GET: APIRoute = async ({ props }) => {
-  const png = await ditherPng(coverPath(props.file as string), { ...DITHER_COVER, gamma: 0.9 });
+  // Subtle red edge sparks (3.5 %) + 8x8 geometric hollow/solid dither for Works hover backdrops.
+  const png = await ditherPng(coverPath(props.file as string), { ...DITHER_COVER, gamma: 0.9, accent: 0.035 });
   return new Response(new Uint8Array(png), { headers: { 'Content-Type': 'image/png' } });
 };

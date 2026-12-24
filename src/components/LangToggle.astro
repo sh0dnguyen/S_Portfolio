@@ -8,7 +8,7 @@ const { lang } = Astro.props;
 const label = t(lang, 'lang.switch');
 ---
 
-<div class="lang mono" role="group" aria-label={t(lang, 'lang.label')}>
+<div class="lang mono" role="group" aria-label={t(lang, 'lang.label')} data-lang-toggle>
   <a
     href={switchLang(Astro.url, 'en')}
     hreflang="en"
@@ -23,6 +23,18 @@ const label = t(lang, 'lang.switch');
     aria-label={lang === 'en' ? `VI — ${label}` : undefined}>VI</a
   >
 </div>
+
+<script>
+  // Static builds render without query strings; carry ?view= / ?cat= across EN <-> VI switches.
+  document.querySelectorAll<HTMLAnchorElement>('[data-lang-toggle] a:not([aria-current])').forEach((a) => {
+    a.addEventListener('click', () => {
+      if (!location.search) return;
+      const url = new URL(a.href, location.origin);
+      url.search = location.search;
+      a.href = url.pathname + url.search;
+    });
+  });
+</script>
 
 <style>
   .lang {

@@ -21,12 +21,24 @@ function split(el: HTMLElement) {
   const letters = document.createElement('span');
   letters.className = 'sc-letters';
   letters.setAttribute('aria-hidden', 'true');
+  // Group non-space characters into words so narrow columns wrap between words, never mid-word.
+  let word: HTMLSpanElement | null = null;
   [...text].forEach((ch, i) => {
     const s = document.createElement('span');
     s.className = 'sc-ch';
     s.style.setProperty('--i', String(i));
     s.textContent = ch;
-    letters.append(s);
+    if (ch === ' ') {
+      word = null;
+      letters.append(s);
+    } else {
+      if (!word) {
+        word = document.createElement('span');
+        word.className = 'sc-word';
+        letters.append(word);
+      }
+      word.append(s);
+    }
   });
   el.replaceChildren(sr, letters);
 }

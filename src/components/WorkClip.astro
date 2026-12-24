@@ -11,12 +11,20 @@ interface Props {
   eager?: boolean;
   /** Native controls and the video's own shape, for breakdown videos people pause and scrub. */
   controls?: boolean;
+  /** Short localized badge shown when a non-controls loop is paused manually. */
+  pausedLabel?: string;
 }
-const { mp4, webm, poster, label, eager = false, controls = false } = Astro.props;
+const { mp4, webm, poster, label, eager = false, controls = false, pausedLabel = 'Paused' } = Astro.props;
 const posterImg = eager ? await getImage({ src: poster, width: 1600, format: 'webp', quality: 72 }) : null;
 ---
 
-<work-clip class="clip" style={controls ? `aspect-ratio: ${poster.width} / ${poster.height}; max-width: calc(85svh * ${(poster.width / poster.height).toFixed(4)})` : undefined}>
+<work-clip
+  class="clip"
+  tabindex={controls ? undefined : 0}
+  role={controls ? undefined : 'button'}
+  aria-label={controls ? undefined : label}
+  style={controls ? `aspect-ratio: ${poster.width} / ${poster.height}; max-width: calc(85svh * ${(poster.width / poster.height).toFixed(4)})` : undefined}
+>
   {/* Below the fold the poster is a lazy <img> behind the video: a poster attribute loads at once. */}
   {!eager && <Image src={poster} alt="" widths={[640, 1080, 1600]} sizes="(min-width: 1440px) 1376px, 100vw" loading="lazy" />}
   <video
@@ -27,13 +35,15 @@ const posterImg = eager ? await getImage({ src: poster, width: 1600, format: 'we
     controls={controls}
     preload={eager ? 'auto' : 'none'}
     poster={posterImg?.src}
-    aria-label={label}
+    aria-label={controls ? label : undefined}
+    aria-hidden={controls ? undefined : 'true'}
     width="1280"
     height="720"
   >
     {webm && <source src={webm} type="video/webm" />}
     <source src={mp4} type="video/mp4" />
   </video>
+  {!controls && <span class="clip-state mono" aria-hidden="true">{pausedLabel}</span>}
 </work-clip>
 
 <script>
@@ -47,10 +57,11 @@ const posterImg = eager ? await getImage({ src: poster, width: 1600, format: 'we
       if (!video) return;
       video.muted = true;
       const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+      let userPaused = false;
 
       const io = new IntersectionObserver(
         ([entry]) => {
-          if (entry?.isIntersecting && !reduce.matches) {
+          if (entry?.isIntersecting && !reduce.matches && !userPaused) {
             video.play().catch(() => {});
           } else {
             video.pause();
@@ -61,9 +72,26 @@ const posterImg = eager ? await getImage({ src: poster, width: 1600, format: 'we
       io.observe(video);
 
       if (video.controls) return; // the native controls handle taps
-      this.addEventListener('click', () => {
-        if (video.paused) video.play().catch(() => {});
-        else video.pause();
+      const toggle = () => {
+        if (video.paused) {
+          userPaused = false;
+          this.classList.remove('is-paused');
+          this.setAttribute('aria-pressed', 'false');
+          video.play().catch(() => {});
+        } else {
+          userPaused = true;
+          this.classList.add('is-paused');
+          this.setAttribute('aria-pressed', 'true');
+          video.pause();
+        }
+      };
+      this.setAttribute('aria-pressed', 'false');
+      this.addEventListener('click', toggle);
+      this.addEventListener('keydown', (e) => {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          toggle();
+        }
       });
     }
   }
@@ -77,6 +105,25 @@ const posterImg = eager ? await getImage({ src: poster, width: 1600, format: 'we
     aspect-ratio: 16 / 9;
     background: var(--raised);
     overflow: hidden;
+  }
+  .clip[role='button'] {
+    cursor: pointer;
+  }
+  .clip-state {
+    position: absolute;
+    right: var(--s-3);
+    bottom: var(--s-3);
+    z-index: 1;
+    padding: 2px var(--s-2);
+    background: rgb(12 12 12 / 0.78);
+    border: 1px solid var(--accent);
+    color: var(--text);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--t-fast) var(--ease);
+  }
+  .clip.is-paused .clip-state {
+    opacity: 1;
   }
   video,
   .clip :global(img) {

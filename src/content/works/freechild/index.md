@@ -7,14 +7,14 @@ tools: [Blender, After Effects]
 
 artist: "@kev.in.orbit"
 director: "@choann_studio"
-# youtube: "https://youtu.be/<id>"   # the artist's ORIGINAL music video, not sh0d's upload
+youtube: "https://www.youtube.com/watch?v=58fbzWxwDSc"
 
 cover: ./cover.jpg
-clip: ./clip.mp4
+# Temporary still-only publish from IG/YouTube until sh0d's local clip.mp4 + clip.webm are dropped in.
 
 featured: true
-order: 10
-draft: true                      # waiting for the real clip + cover
+order: 6
+draft: false
 
 summary: "Environment design and visual development for the JESTER and CLASSROOM openings of FREECHILD by kev.in.orbit."
 

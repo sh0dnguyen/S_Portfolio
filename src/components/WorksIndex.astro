@@ -25,16 +25,32 @@ const cats = (w: Work) => w.data.category.map((c) => c.toLowerCase()).join(' ');
     <Filter lang={lang} categories={categories} total={works.length} />
   </div>
 
-  <ol class="index-list" role="list">
+  <div class="matrix-head mono muted" aria-hidden="true" style={`--n: ${categories.length}`}>
+    <span></span>
+    {categories.map((c) => <span>{c.name}</span>)}
+    <span class="m-year">{t(lang, 'work.year')}</span>
+  </div>
+
+  <ol class="index-list" role="list" style={`--n: ${categories.length}`}>
     {
       works.map((w, i) => (
-        <li class="row reveal" data-cat={cats(w)} data-i={i}>
+        <li
+          class="row"
+          data-cat={cats(w)}
+          data-i={i}
+        >
           <a href={localePath(lang, `/works/${w.slug}/`)}>
             <span class="row-num mono" aria-hidden="true">
               {String(i + 1).padStart(2, '0')}
             </span>
             <span class="row-title" style={`view-transition-name: ${workTransitionName(w.slug)}`}>
               {w.title}
+            </span>
+            <span class="cells mono" aria-hidden="true">
+              {categories.map((c) => (
+                <span class:list={['m', { on: w.data.category.includes(c.name) }]} data-c={c.name.toLowerCase()} />
+              ))}
+              <span class="m-year">{w.data.year}</span>
             </span>
             <span class="row-meta mono muted">
               {w.data.year} · {w.data.category.join(', ')}
@@ -91,13 +107,38 @@ const cats = (w: Work) => w.data.category.map((c) => c.toLowerCase()).join(' ');
       current = next;
     };
     root.querySelectorAll<HTMLElement>('.row').forEach((row) => {
-      const on = () => show(row.dataset.i);
-      row.addEventListener('pointerenter', on);
-      row.addEventListener('focusin', on);
+      row.addEventListener('pointerenter', (e) => {
+        if (e.pointerType !== 'touch') show(row.dataset.i);
+      });
+      row.addEventListener('focusin', () => show(row.dataset.i));
     });
     root.querySelector('.index-list')?.addEventListener('pointerleave', () => show(undefined));
     root.addEventListener('focusout', (e) => {
       if (!root.contains((e as FocusEvent).relatedTarget as Node)) show(undefined);
+    });
+
+    // Subtle staggered entrance when switching category filters (skipped on first load & reduced motion).
+    // Cancel in-flight filter animations first so rapid clicks never strand rows at opacity 0.
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let activeAnims: Animation[] = [];
+    root.querySelector('[data-filter]')?.addEventListener('change', () => {
+      activeAnims.forEach((a) => a.cancel());
+      activeAnims = [];
+      show(undefined);
+      if (reduce) return;
+      let n = 0;
+      root.querySelectorAll<HTMLElement>('.row').forEach((row) => {
+        if (getComputedStyle(row).display === 'none') return;
+        const delay = Math.min(n++, 6) * 20;
+        const anim = row.animate?.(
+          [
+            { opacity: 0, transform: 'translate3d(0, 6px, 0)' },
+            { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+          ],
+          { duration: 200, delay, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },
+        );
+        if (anim) activeAnims.push(anim);
+      });
     });
   }
 </script>
@@ -116,7 +157,51 @@ const cats = (w: Work) => w.data.category.map((c) => c.toLowerCase()).join(' ');
     justify-content: space-between;
     align-items: end;
     gap: var(--s-5);
-    margin-bottom: var(--s-7);
+    margin-bottom: var(--s-5);
+  }
+  .matrix-head {
+    display: none;
+  }
+  .cells {
+    display: none;
+  }
+  @media (min-width: 900px) {
+    .matrix-head,
+    .row a {
+      display: grid;
+      --cols: repeat(var(--n), clamp(84px, 8vw, 112px)) 5ch;
+    }
+    .matrix-head {
+      position: relative;
+      z-index: 1;
+      grid-template-columns: minmax(0, 1fr) var(--cols);
+      padding-bottom: var(--s-3);
+      font-size: 0.6875rem;
+    }
+    .cells {
+      display: grid;
+      grid-template-columns: var(--cols);
+      align-items: center;
+      align-self: center;
+      font-size: 0.6875rem;
+    }
+    .m.on {
+      width: 7px;
+      height: 7px;
+      background: var(--muted);
+    }
+    .m-year {
+      text-align: right;
+      color: var(--muted);
+    }
+    /* The matrix says it already; the sentence stays for screen readers. */
+    .row-meta {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
   .index-title {
     font-size: var(--step-4);
@@ -129,28 +214,35 @@ const cats = (w: Work) => w.data.category.map((c) => c.toLowerCase()).join(' ');
     border-top: 1px solid var(--line);
   }
   .row {
+    position: relative;
     border-bottom: 1px solid var(--line);
   }
   .row a {
     display: grid;
-    grid-template-columns: 3ch 1fr auto;
+    grid-template-columns: 3ch minmax(0, 1fr) auto;
     align-items: baseline;
     gap: var(--s-4);
-    padding-block: var(--s-4);
+    padding-block: var(--s-3);
     text-decoration: none;
     transition: opacity var(--t-mid) var(--ease);
   }
   .row-num {
     color: var(--muted);
+    transition: color var(--t-fast) var(--ease);
   }
   .row-title {
-    font-size: var(--step-3);
+    text-transform: uppercase;
+    font-size: var(--step-2);
     font-weight: 500;
     letter-spacing: var(--tracking-display);
     line-height: 1.1;
     transition: transform var(--t-mid) var(--ease);
   }
   .row-meta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--s-2);
     text-align: right;
   }
 
@@ -159,12 +251,29 @@ const cats = (w: Work) => w.data.category.map((c) => c.toLowerCase()).join(' ');
     .index-list:hover .row a:not(:hover) {
       opacity: 0.35;
     }
-    .row a:hover .row-title {
-      transform: translateX(var(--s-2));
+    .row a:hover .row-num {
+      color: var(--accent);
     }
+  }
+  /* Red = on now: the hovered row's marks, or the column the filter picks. */
+  @media (hover: hover) {
+    .row a:hover .m.on {
+      background: var(--accent-fill);
+    }
+  }
+  .row a:focus-visible .m.on,
+  .index:has(input[value='mv']:checked) .m.on[data-c='mv'],
+  .index:has(input[value='cg']:checked) .m.on[data-c='cg'],
+  .index:has(input[value='compositing']:checked) .m.on[data-c='compositing'],
+  .index:has(input[value='motion']:checked) .m.on[data-c='motion'],
+  .index:has(input[value='artwork']:checked) .m.on[data-c='artwork'] {
+    background: var(--accent-fill);
   }
   .index-list:has(a:focus-visible) .row a:not(:focus-visible) {
     opacity: 0.35;
+  }
+  .row a:focus-visible .row-num {
+    color: var(--accent);
   }
 
   @media (max-width: 639px) {
@@ -173,6 +282,7 @@ const cats = (w: Work) => w.data.category.map((c) => c.toLowerCase()).join(' ');
     }
     .row-meta {
       grid-column: 2;
+      justify-content: flex-start;
       text-align: left;
     }
   }
@@ -223,23 +333,24 @@ const cats = (w: Work) => w.data.category.map((c) => c.toLowerCase()).join(' ');
     transition: opacity 1200ms var(--ease) 250ms;
   }
   .cover-dither {
-    opacity: 0.06;
+    opacity: 0.1;
   }
   @media (prefers-reduced-motion: no-preference) {
     .cover.is-on .cover-dither {
-      animation: dither-flash 1400ms var(--ease) both;
+      animation: dither-flash 1200ms var(--ease) both;
     }
   }
-  /* A soft swell, not a flash: peaks barely above the resting level. */
+  /* A calm swell, never a flash: lets the 8x8 hollow/solid geometric dither register cleanly
+     before the dim colour backdrop settles underneath. */
   @keyframes dither-flash {
     0% {
       opacity: 0;
     }
-    40% {
-      opacity: 0.09;
+    38% {
+      opacity: 0.14;
     }
     100% {
-      opacity: 0.06;
+      opacity: 0.1;
     }
   }
   .backdrop .vignette,

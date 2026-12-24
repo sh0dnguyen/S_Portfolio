@@ -1,0 +1,64 @@
+---
+/**
+ * Every work as one thin line; the current one is red. Home drives it from slider.ts
+ * (buttons, decorative); project pages use real links.
+ */
+import { localePath, type Lang } from '../i18n/t';
+import type { Work } from '../lib/works';
+
+interface Props {
+  lang: Lang;
+  works: Work[];
+  current: number;
+  /** Links to the projects instead of buttons for the slider. */
+  links?: boolean;
+}
+const { lang, works, current, links = false } = Astro.props;
+const Cell = links ? 'a' : 'button';
+const attrs = (w: Work, i: number) =>
+  links
+    ? { href: localePath(lang, `/works/${w.slug}/`), 'aria-current': i === current ? ('page' as const) : undefined }
+    : { type: 'button' as const, tabindex: -1, 'data-cell': i };
+---
+
+<div class="timeline" data-timeline>
+  {
+    works.map((w, i) => (
+      <Cell class:list={['cell', { 'is-now': i === current }]} title={w.title} {...attrs(w, i)}>
+        <span class="sr-only">{w.title}</span>
+      </Cell>
+    ))
+  }
+</div>
+
+<style>
+  .timeline {
+    display: flex;
+    gap: 6px;
+  }
+  /* A 1 px line in a 32 px tall target for comfortable touch tapping. */
+  .cell {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 32px;
+    padding: 0;
+  }
+  .cell::before {
+    content: '';
+    position: absolute;
+    inset: 15px 0 auto;
+    height: 1px;
+    background: var(--line-strong);
+    transition: background var(--t-mid) var(--ease);
+  }
+  .cell.is-now::before {
+    height: 2px;
+    background: var(--accent);
+  }
+  @media (hover: hover) {
+    .cell:not(.is-now):hover::before {
+      background: var(--text);
+    }
+  }
+</style>

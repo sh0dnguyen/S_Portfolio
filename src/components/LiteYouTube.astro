@@ -12,11 +12,11 @@ const id = youtubeId(url)!;
 const label = t(lang, 'yt.play', { title });
 ---
 
-<lite-yt class="yt" data-src={youtubeEmbed(id)} data-title={title}>
+<lite-yt class="yt" data-src={youtubeEmbed(id)} data-title={title} data-fallback={youtubeThumb(id, 'hq')}>
   <a class="yt-poster" href={youtubeWatch(id)} aria-label={label}>
-    <img src={youtubeThumb(id)} alt="" width="480" height="360" loading="lazy" decoding="async" />
+    <img src={youtubeThumb(id, 'maxres')} alt="" width="1280" height="720" loading="lazy" decoding="async" />
     <span class="yt-play" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="28" height="28"><path d="M8 5v14l11-7z" fill="currentColor"></path></svg>
+      <svg viewBox="0 0 24 24" width="24" height="24"><path d="M8 5v14l11-7z" fill="currentColor"></path></svg>
     </span>
   </a>
 </lite-yt>
@@ -25,6 +25,19 @@ const label = t(lang, 'yt.play', { title });
   class LiteYt extends HTMLElement {
     connectedCallback() {
       const poster = this.querySelector('a');
+      const img = this.querySelector('img');
+      const fallback = this.dataset.fallback;
+      // YouTube returns a 120 x 90 placeholder when maxresdefault.jpg is unavailable.
+      if (img && fallback) {
+        const swap = () => {
+          if (img.src !== fallback) img.src = fallback;
+        };
+        img.addEventListener('error', swap, { once: true });
+        img.addEventListener('load', () => {
+          if (img.naturalWidth <= 120) swap();
+        });
+        if (img.complete && img.naturalWidth <= 120) swap();
+      }
       poster?.addEventListener('click', (event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey) return;
         event.preventDefault();
@@ -75,20 +88,28 @@ const label = t(lang, 'yt.play', { title });
     position: relative;
     display: grid;
     place-items: center;
-    width: 72px;
-    height: 72px;
-    border: 1px solid rgb(237 237 237 / 0.6);
-    border-radius: 50%;
-    background: rgb(12 12 12 / 0.55);
-    transition: transform var(--t-mid) var(--ease);
+    width: 64px;
+    height: 64px;
+    border: 1px solid rgb(248 248 248 / 0.55);
+    border-radius: var(--radius);
+    background: rgb(12 12 12 / 0.7);
+    transition:
+      transform var(--t-mid) var(--ease),
+      border-color var(--t-fast) var(--ease),
+      color var(--t-fast) var(--ease);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .yt-poster:active .yt-play {
+      transform: scale(0.96);
+      transition-duration: 120ms;
+    }
   }
   @media (hover: hover) {
     .yt-poster:hover img {
       opacity: 1;
     }
     .yt-poster:hover .yt-play {
-      border-color: var(--text);
-      transform: scale(1.04);
+      border-color: var(--accent);
     }
   }
 </style>

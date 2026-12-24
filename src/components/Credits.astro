@@ -21,7 +21,13 @@ const { credits } = Astro.props;
               return (
                 <>
                   {i > 0 && ', '}
-                  {href ? <a href={href}>{part}</a> : part}
+                  {href ? (
+                    <a href={href} target="_blank" rel="noopener">
+                      {part} <span aria-hidden="true">↗</span>
+                    </a>
+                  ) : (
+                    part
+                  )}
                 </>
               );
             })}

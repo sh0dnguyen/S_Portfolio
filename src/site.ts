@@ -10,10 +10,17 @@ export const SITE = {
   location: { en: 'Hanoi, Vietnam', vi: 'Hà Nội, Việt Nam' },
   email: '',
   instagram: 'shod.fx', // handle without @
-  /** Other profiles, carried over from the old site. Shown on About and in the footer. */
+  /** Other profiles, carried over from the old site and Instagram bio. Shown on About and in the footer. */
   socials: [
+    { label: 'Threads', url: 'https://www.threads.com/@shod.fx' },
     { label: 'LinkedIn', url: 'https://www.linkedin.com/in/tungnguyen252/' },
     { label: 'Facebook', url: 'https://www.facebook.com/shodydosh/' },
+  ],
+  /** Studio & collective affiliations from @shod.fx bio. */
+  affiliations: [
+    { label: 'Antiantiart', handle: 'antiantiart_' },
+    { label: 'AAA Postproduction', handle: 'aaa.postproduction' },
+    { label: 'Điên Nặng Collective', handle: 'diennang.club' },
   ],
   /** sh0d's showreel on YouTube (can be unlisted). Opens full-screen from "Reel". */
   showreel: '',

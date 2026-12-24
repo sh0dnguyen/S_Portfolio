@@ -53,10 +53,9 @@ const fragment = /* glsl */ `
   uniform float uTime;
   uniform float uVelocity;
   uniform float uCell;       // dot-matrix pitch, px (pixel blocks are 2 x 2 dots)
-  uniform vec2 uMouse;       // pointer on this card, px from its bottom-left
-  uniform float uHover;      // 0..1, pixel lens strength under the pointer
   uniform float uScale;      // card size vs the focus card: keeps the edge warp light on small cards
   uniform float uAlpha;      // card fade (repeats fade through the focus <-> gallery morph)
+  uniform float uTrans;      // 0..1, STIIL telescoping square dissolve during focus/view transitions
   uniform vec2 uDir;         // unit direction the motion comes from (+x = the strip moving left)
   uniform float uPad;        // > 0 on gallery cards: thin + marks centred on the four corners
   varying vec2 vUv;
@@ -106,23 +105,59 @@ const fragment = /* glsl */ `
   }
   float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
-  // Closed slice: a fine, dim dot grid (1 px every 3 px) with a hint of the image's colour,
-  // drifting slowly like a flow map, so slices read as texture and the open work is the image.
+  // Closed slice: a dim 3 px Bayer stipple of the cover, drifting calmly along a 2D flow field.
   vec3 closedLook(vec2 px) {
     vec2 dc = floor(px / 3.0);
     vec2 dUv = (dc + 0.5) * 3.0 / uPlane;
-    dUv += 0.03 * vec2(noise(vec2(dUv.x * 3.0, dUv.y * 4.0 + uTime * 0.12)) - 0.5,
-                       noise(vec2(dUv.y * 5.0 - uTime * 0.08, dUv.x * 2.0)) - 0.5);
+    vec2 flow = vec2(
+      noise(vec2(dUv.x * 3.2, dUv.y * 4.2 + uTime * 0.11)) - 0.5,
+      noise(vec2(dUv.y * 4.8 - uTime * 0.08, dUv.x * 2.4)) - 0.5
+    );
+    dUv += 0.032 * flow;
     vec3 sc = sampleSrc(dUv);
     float lum = luma(sc);
     vec2 g = fract(px / 3.0) * 3.0;
     float inDot = step(g.x, 1.0) * step(g.y, 1.0);
-    float on = step(bayer4(dc) * 0.9 + 0.05, lum * 1.3 + 0.1);
-    vec3 ink = mix(vec3(0.45), sc * 1.3 + 0.08, 0.45) * (0.6 + 0.55 * lum);
-    return mix(C_BG, ink, on * inDot);
+    float on = step(bayer4(dc) * 0.9 + 0.05, lum * 1.32 + 0.08);
+    vec3 ink = mix(vec3(0.42), sc * 1.28 + 0.06, 0.48) * (0.34 + 0.34 * lum);
+    vec3 col = mix(C_BG, ink, on * inDot);
+    return col;
   }
 
-  // Open work: the clean image, which breaks down only with motion (the hover lens is a plain mosaic):
+  // STIIL-inspired telescoping square dissolve (ref: Drifter Glitch + Cutout Fusion):
+  // nested concentric square frames sample the image along a 2D flow offset and shrink into
+  // the crisp final frame as strength falls to 0. Skipped completely at rest.
+  vec3 stiilTransition(vec2 uv, vec2 px, vec3 baseColor, float strength) {
+    float cell = mix(10.0, 26.0, strength) * max(0.65, uScale);
+    vec2 cid = floor(px / cell);
+    vec2 f = fract(px / cell) * 2.0 - 1.0; // -1..1 inside each square tile
+    float seed = hash(cid + 13.7);
+    // Slight per-tile seeded offset + subtle flow drift (STIIL Color Offset).
+    vec2 flow = vec2(
+      noise(cid * 0.22 + vec2(0.0, uTime * 0.18)) - 0.5,
+      noise(cid * 0.22 + vec2(7.3, -uTime * 0.14)) - 0.5
+    );
+    // 3 concentric telescoping square shells (outer -> mid -> inner core).
+    float ring = max(abs(f.x), abs(f.y));
+    float stepIdx = floor(ring * 3.0); // 0 = core, 1 = mid, 2 = outer
+    vec2 sampleOff = flow * (0.016 + 0.022 * stepIdx) * strength + (seed - 0.5) * 0.008 * strength;
+    vec2 tileUv = clamp((cid + 0.5) * cell / uPlane + sampleOff, 0.0, 1.0);
+    vec3 tc = sampleSrc(tileUv);
+    // Subtle risograph/posterized tonal quantization (Cutout Fusion feel).
+    vec3 poster = floor(tc * 6.0 + 0.5) / 6.0;
+    tc = mix(tc, poster, 0.32 * strength);
+    // Crisp dark hairline separating concentric telescoping square shells.
+    float shellEdge = smoothstep(0.04, 0.14, abs(fract(ring * 3.0) - 0.5) * 2.0);
+    tc = mix(C_BG, tc, mix(1.0, 0.38 + 0.62 * shellEdge, strength * 0.85));
+    // Sparse accent glint on < 2.5 % of high-contrast tile borders.
+    float hiBorder = step(0.84, ring) * step(0.45, luma(tc)) * step(0.976, hash(cid + floor(uTime * 2.0) * 0.11));
+    tc = mix(tc, ACCENT * 0.85, hiBorder * strength);
+    // Ordered Bayer gate so tiles crystallize organically across the card instead of popping uniformly.
+    float gate = smoothstep(0.0, 1.0, clamp((strength * 1.35 - bayer4(cid) * 0.72), 0.0, 1.0));
+    return mix(baseColor, tc, gate * 0.82);
+  }
+
+  // Open work: the clean image, which breaks down only with motion:
   // clean -> pixel blocks -> a dithered dot matrix on near-black (refs: dot-matrix posters,
   // 1-bit dithered renders). Fronts come from domain-warped fBm, per block so they stay square.
   vec3 openLook(vec2 uv, vec2 px, vec2 aspect) {
@@ -139,22 +174,9 @@ const fragment = /* glsl */ `
       float lead = dot(blkUv - 0.5, uDir) + 0.5;
       depth = min((amount - (0.1 + 0.6 * wf + 0.3 * lead)) / 0.28, 0.55);
     }
-    // Hover lens: a clean square mosaic only (sh0d found the dotted, noisy lens ugly), no dots,
-    // no noise on the edge, no tint. 66 px radius with a soft round edge; blocks grow from 3 px
-    // at the rim to 12 px at the core, crossfading between aligned grids (3 / 6 / 12 px) so the
-    // size change reads as smooth. Skipped entirely at rest and outside the radius.
-    if (uHover > 0.01) {
-      const float R = 66.0;
-      float ld = length(px - uMouse);
-      if (ld < R) {
-        float c = 1.0 - ld / R;
-        float lvl = 2.0 * smoothstep(0.0, 1.0, c);
-        float sA = 3.0 * exp2(floor(lvl));
-        vec3 mA = sampleSrc((floor(px / sA) + 0.5) * sA / uPlane);
-        vec3 mB = sampleSrc((floor(px / (sA * 2.0)) + 0.5) * sA * 2.0 / uPlane);
-        vec3 mosaic = mix(mA, mB, smoothstep(0.0, 1.0, fract(lvl)));
-        color = mix(color, mosaic, uHover * smoothstep(0.0, 0.45, c));
-      }
+    // STIIL telescoping square transition during Focus/Gallery morphs or card opening.
+    if (uTrans > 0.02) {
+      color = stiilTransition(uv, px, color, uTrans);
     }
     float z = clamp(depth, 0.0, 1.0);
     if (z < 0.001) return color;
@@ -283,9 +305,11 @@ async function prewarmProgram(gl: WebGLRenderingContext | WebGL2RenderingContext
 export async function mountSlider(root: HTMLElement, items: SliderItem[], stills: SliderStill[] = []) {
   const stage = root.querySelector<HTMLElement>('[data-stage]')!;
   const strip = root.querySelector<HTMLElement>('[data-strip]')!;
+  const caption = root.querySelector<HTMLElement>('[data-caption]')!;
   const captionTitle = root.querySelector<HTMLElement>('[data-caption-title]')!;
   const captionMeta = root.querySelector<HTMLElement>('[data-caption-meta]')!;
   const captionMetaRow = captionMeta.parentElement!;
+  const live = root.querySelector<HTMLElement>('[data-slider-live]');
   let captionShown = -1;
   const counter = root.querySelector<HTMLElement>('[data-counter]')!;
   const counterBox = counter.parentElement!;
@@ -293,6 +317,9 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
   const stillsTitle = root.querySelector<HTMLElement>('[data-stills-title]')!;
   const stillsCount = root.querySelector<HTMLElement>('[data-stills-count]')!;
   const views = root.querySelector<HTMLElement>('[data-views]')!;
+  const viewsBar = root.querySelector<HTMLElement>('[data-views-bar]');
+  const timeline = root.querySelector<HTMLElement>('[data-timeline]')!;
+  const cells = [...timeline.querySelectorAll<HTMLElement>('[data-cell]')];
   const n = items.length;
 
   // Cards are axis-aligned rectangles, so MSAA buys nothing; a 1.5 DPR cap keeps the fill
@@ -357,6 +384,7 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     scale: number;
     cell: number;
     alpha: number;
+    trans: number;
     rowY: number;
     bend: number;
     tag: { el: HTMLSpanElement; shown: number } | null;
@@ -442,10 +470,9 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
       uTime: { value: 0 },
       uVelocity: { value: 0 },
       uCell: { value: 5 },
-      uMouse: { value: [0, 0] },
-      uHover: { value: 0 },
       uScale: { value: 1 },
       uAlpha: { value: 1 },
+      uTrans: { value: 0 },
       uDir: { value: [1, 0] },
       uHalfW: { value: 1 },
       uRowY: { value: 0 },
@@ -478,7 +505,7 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     }
     const card: Card = {
       mesh, slot: NaN, item: 0, t: textures[0]!, gallery, active: 0, plane: [1, 1], videoMix: 0,
-      scale: 1, cell: 5, alpha: 1, rowY: 0, bend: 0.2, tag,
+      scale: 1, cell: 5, alpha: 1, trans: 0, rowY: 0, bend: 0.2, tag,
     };
     mesh.visible = false;
     mesh.onBeforeRender(() => {
@@ -495,14 +522,12 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
       u.uScale!.value = card.scale;
       u.uCell!.value = card.cell;
       u.uAlpha!.value = card.alpha;
+      u.uTrans!.value = card.trans;
       u.uRowY!.value = card.rowY;
       u.uBend!.value = card.bend;
       u.uPad!.value = card.gallery ? 5 : 0;
       u.uVelocity!.value = f.vel;
       u.uDir!.value = f.dir;
-      const lens = !card.gallery && card.active > 0.5 && view === 'focus' ? hover * card.active : 0;
-      u.uHover!.value = lens;
-      if (lens > 0) u.uMouse!.value = mouse;
     });
     mesh.setParent(scene);
     return card;
@@ -535,12 +560,10 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
   let speed = 0; // cards per frame (spring state)
   let shaderVel = 0; // smoothed speed for the dither / pixel-sort effect
   let dragVel = 0; // cards per frame while dragging, for the throw on release
-  let hover = 0; // pixel lens under the pointer on the active card
-  let hoverTarget = 0;
-  let lastMove = 0; // last pointer move over the open card (the lens follows it at full rate)
-  const mouse: [number, number] = [0, 0];
+  let hoveredSlot: number | null = null; // closed slice under the pointer (brightens its tag)
   let lastInput = 0;
   let activeIndex = -1;
+  let prevSlot = 0;
 
   // Gallery globe: a free 2D offset in grid cells (x = columns, y = rows), no snapping.
   const gPos = [0, 0];
@@ -569,9 +592,12 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     const activeW = Math.min(width * (isNarrow ? 0.86 : 0.58), height * 1.45);
     // Taller windows get a taller card (4 : 3 on wide screens, up to ≈ 4 : 5 on square-ish ones).
     const tall = Math.min(Math.max((height / width) * 0.95, 0.8), 1.25);
-    const rowH = isNarrow ? Math.min(height * 0.58, activeW * 1.3) : Math.min(height * 0.68, activeW * tall);
-    // Sit a little above centre so the caption (bottom left) never covers the card.
-    const y = isNarrow ? height * 0.03 : height * 0.02;
+    // The card fills the space between the HUD and the caption + timeline.
+    const top = isNarrow ? 92 : 104;
+    const bottom = isNarrow ? 184 : 196;
+    const room = Math.max(160, height - top - bottom);
+    const rowH = Math.min(room, activeW * (isNarrow ? 1.3 : tall));
+    const y = height / 2 - (top + room / 2);
     const sliceW = Math.max(isNarrow ? 10 : 18, width * (isNarrow ? 0.02 : 0.03));
     const gap = isNarrow ? 6 : 10;
     // Gallery: a flat brick grid of 16 : 9 stills, endless both ways, mapped through a
@@ -592,7 +618,7 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
       rowStep = galleryH + gap;
       By = (A * rowStep) / U_ROW;
     } else {
-      By = height * 0.38; // the sphere's vertical radius: clears the HUD and the caption
+      By = height * 0.36; // the sphere's vertical radius: clears the HUD and the caption
       rowStep = (By * U_ROW) / A;
       galleryH = rowStep - gap;
       galleryW = Math.min(galleryH * (16 / 9), width * 0.26);
@@ -681,7 +707,7 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     let best: [number, number] = [0, 0];
     let bd = Infinity;
     for (const col of [Math.floor(gPos[0]!), Math.ceil(gPos[0]!)]) {
-      const row = Math.round(gPos[1]! + (mod(col, 2) ? 0.5 : 0));
+      const row = Math.round(gPos[1]! - (mod(col, 2) ? 0.5 : 0));
       const d = cellDist(col, row);
       if (d < bd) {
         bd = d;
@@ -749,6 +775,7 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     w: number;
     h: number;
     d: number;
+    slot: number;
     item: number;
     still: number;
   }
@@ -764,8 +791,22 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     if (!first) {
       captionTitle.textContent = it.title;
       captionMeta.textContent = `${it.year} · ${it.cats}`;
+      if (live && root.classList.contains('is-touched')) {
+        live.textContent = `${it.title} (${index + 1} / ${n})`;
+      }
+      // Subtle 5 px vertical counter tick in the direction of scroll.
+      const dir = Math.round(current) >= prevSlot ? 1 : -1;
+      counter.animate?.(
+        [
+          { opacity: 0.25, transform: `translate3d(0, ${dir * 5}px, 0)` },
+          { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+        ],
+        { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
     }
+    prevSlot = Math.round(current);
     counter.textContent = pad(index + 1);
+    cells.forEach((c, i) => c.classList.toggle('is-now', i === index));
 
     // Swap the clip after the strip settles a little.
     videoReady = false;
@@ -826,9 +867,11 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
   let dragY = 0;
   let dragMoved = 0;
   stage.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     dragX = e.clientX;
     dragY = e.clientY;
     dragMoved = 0;
+    hoveredSlot = null;
     // Catch the globe: a touch stops any glide where it is.
     gGlide[0] = 0;
     gGlide[1] = 0;
@@ -839,17 +882,11 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
   });
   stage.addEventListener('pointermove', (e) => {
     if (dragX === null) {
-      // Focus: the centred card opens, anywhere else drags. Gallery: every still opens its work.
+      // Focus: active opens, slices select; Gallery: every still opens its work.
       const h = hit(e);
       const onActive = Boolean(h && view === 'focus' && Math.abs(h.d) < 0.5);
-      stage.style.cursor = h && (onActive || view === 'gallery') ? 'pointer' : 'grab';
-      hoverTarget = onActive && e.pointerType === 'mouse' ? 1 : 0;
-      if (onActive && h) {
-        const rect = stage.getBoundingClientRect();
-        lastMove = performance.now();
-        mouse[0] = e.clientX - rect.left - width / 2 - (h.x - h.w / 2);
-        mouse[1] = rect.top + height / 2 - e.clientY - h.y + h.h / 2;
-      }
+      stage.style.cursor = h ? 'pointer' : 'grab';
+      hoveredSlot = h && view === 'focus' && !onActive && e.pointerType === 'mouse' ? h.slot : null;
       return;
     }
     stage.style.cursor = 'grabbing';
@@ -912,10 +949,20 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     endDrag(e);
   });
   stage.addEventListener('pointercancel', () => (dragX = null));
-  stage.addEventListener('pointerleave', () => (hoverTarget = 0));
+  stage.addEventListener('pointerleave', () => {
+    hoveredSlot = null;
+  });
+
+  const openHref = (href: string, e?: MouseEvent | PointerEvent) => {
+    if (e && (e.metaKey || e.ctrlKey || e.button === 1)) {
+      window.open(href, '_blank', 'noopener');
+    } else {
+      location.href = href;
+    }
+  };
 
   /** The card under the pointer (as drawn last frame). */
-  const hit = (e: PointerEvent) => {
+  const hit = (e: MouseEvent) => {
     const rect = stage.getBoundingClientRect();
     const px = e.clientX - rect.left - width / 2;
     const py = rect.top + height / 2 - e.clientY;
@@ -929,10 +976,33 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     const h = hit(e);
     if (!h) return;
     if (view === 'gallery') {
-      if (h.still >= 0) location.href = items[stills[h.still]!.work]!.href;
-    } else if (Math.abs(h.d) < 0.5) location.href = items[h.item]!.href;
+      if (h.still >= 0) openHref(items[stills[h.still]!.work]!.href, e);
+    } else if (Math.abs(h.d) < 0.5) openHref(items[h.item]!.href, e);
     else nudge(h.d);
   };
+
+  // Middle-click opens the card's project in a new tab.
+  stage.addEventListener('auxclick', (e) => {
+    if (e.button !== 1) return;
+    const h = hit(e);
+    if (!h) return;
+    e.preventDefault();
+    if (view === 'gallery') {
+      if (h.still >= 0) openHref(items[stills[h.still]!.work]!.href, e);
+    } else {
+      openHref(items[h.item]!.href, e);
+    }
+  });
+
+  // Clicking the bottom-left caption opens the active work (or centred gallery still's work).
+  caption.addEventListener('click', (e) => {
+    if (view === 'gallery') {
+      const st = stills[gShown];
+      if (st) openHref(items[st.work]!.href, e);
+    } else if (activeIndex >= 0) {
+      openHref(items[activeIndex]!.href, e);
+    }
+  });
 
   // Cross-document view transition: the caption title morphs into the project's
   // heading, which carries the same view-transition-name.
@@ -946,9 +1016,19 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     }
   });
 
-  // Arrow keys anywhere on Home (except in form fields and the reel dialog).
+  // Arrow keys & Enter anywhere on Home (except in form fields, controls and the reel dialog).
   addEventListener('keydown', (e) => {
     if (e.target instanceof Element && e.target.closest('input, textarea, select, dialog[open]')) return;
+    if (e.key === 'Enter') {
+      if (e.target instanceof Element && e.target.closest('a, button, [tabindex]:not([tabindex="-1"])')) return;
+      if (view === 'gallery') {
+        const st = stills[gShown];
+        if (st) openHref(items[st.work]!.href);
+      } else if (activeIndex >= 0) {
+        openHref(items[activeIndex]!.href);
+      }
+      return;
+    }
     if (view === 'gallery') {
       // One cell each way.
       const k = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key];
@@ -968,7 +1048,17 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
   strip.addEventListener('focusin', (e) => {
     const li = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
     if (!li) return;
-    const index = Number(li.dataset.i);
+    goTo(Number(li.dataset.i));
+  });
+  timeline.addEventListener('click', (e) => {
+    const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-cell]');
+    if (!cell) return;
+    cell.blur();
+    goTo(Number(cell.dataset.cell));
+    touched();
+  });
+  /** Move the strip to a work, the short way round. */
+  function goTo(index: number) {
     const now = Math.round(current);
     const base = now - (((now % n) + n) % n);
     let next = base + index;
@@ -976,11 +1066,26 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     if (current - next > n / 2) next += n;
     target = next;
     lastInput = performance.now();
-  });
+  }
 
   // View toggle, kept in ?view=. The two views are separate scenes that crossfade; each keeps
   // its own position.
   views.hidden = !M;
+  const placeViewBar = (animate: boolean) => {
+    if (!viewsBar || views.hidden) return;
+    const active = views.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+    if (!active) return;
+    const vr = views.getBoundingClientRect();
+    const br = active.getBoundingClientRect();
+    if (!br.width) return;
+    if (!animate) viewsBar.style.transition = 'none';
+    viewsBar.style.transform = `translate3d(${(br.left - vr.left).toFixed(1)}px, 0, 0) scaleX(${(br.width / 100).toFixed(4)})`;
+    viewsBar.style.opacity = '1';
+    if (!animate) {
+      viewsBar.getBoundingClientRect();
+      viewsBar.style.transition = '';
+    }
+  };
   const setView = (next: View, animate = true) => {
     view = next;
     viewFrom = viewMix;
@@ -990,7 +1095,7 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
       b.setAttribute('aria-pressed', String(b.dataset.setView === next));
     });
     root.dataset.view = next;
-    hoverTarget = 0;
+    placeViewBar(animate);
     if (!animate) return; // initial state: leave the URL alone
     const u = new URL(location.href);
     if (next === 'gallery') u.searchParams.set('view', 'gallery');
@@ -1002,6 +1107,8 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     if (b && b.dataset.setView !== view) setView(b.dataset.setView as View);
   });
   setView(view, false);
+  document.fonts?.ready.then(() => placeViewBar(false));
+  new ResizeObserver(() => placeViewBar(false)).observe(views);
 
   // ---------------- loop ----------------
   let last = performance.now();
@@ -1055,9 +1162,6 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     for (const a of [0, 1]) [gPos[a], gSpeed[a]] = spring(gPos[a]!, gTarget[a]!, gSpeed[a]!, gk, dt);
     const gs = Math.hypot(gSpeed[0]!, gSpeed[1]!);
     gVelS = mix(gVelS, gs, 1 - Math.pow(0.82, dt));
-    // The lens hides while the strip moves and grows back once it settles.
-    const lensGoal = dragX === null && Math.abs(speed) < 0.01 ? hoverTarget : 0;
-    hover = mix(hover, lensGoal, 1 - Math.pow(0.86, dt));
     const velocity = clamp(shaderVel, -1, 1);
     fx.vel = velocity;
     fx.dir = [velocity >= 0 ? 1 : -1, 0];
@@ -1078,6 +1182,7 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     // Crossfade: the old scene fades out a little ahead of the new one, both with a slight scale.
     const fA = 1 - smooth(clamp(viewMix / 0.6, 0, 1));
     const gA = smooth(clamp((viewMix - 0.4) / 0.6, 0, 1));
+    const viewWave = Math.sin(clamp(viewMix, 0, 1) * Math.PI); // peaks mid-morph Focus <-> Gallery
     const fS = 1 - 0.03 * smooth(viewMix);
     const gS = 0.96 + 0.04 * smooth(viewMix);
 
@@ -1161,7 +1266,7 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
         }
         continue;
       }
-      if (view === 'focus') drawn.push({ x, y, w, h, d: p.d, item: p.item, still: -1 });
+      if (view === 'focus') drawn.push({ x, y, w, h, d: p.d, slot: s, item: p.item, still: -1 });
       card.mesh.position.set(x, y, 0);
       card.mesh.renderOrder = 0;
       card.mesh.scale.set(w, h, 1);
@@ -1174,12 +1279,17 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
       card.scale = 1;
       card.cell = 5;
       card.active = 1 - clamp(Math.abs(p.d) * 2, 0, 1);
+      // STIIL telescoping dissolve blooms only while a card is opening/closing or morphing views.
+      const openWave = Math.sin(card.active * Math.PI);
+      card.trans = clamp(openWave * 0.65 + viewWave * 0.85, 0, 0.95);
       const isVideo = card.item === videoFor && Math.abs(p.d) < 0.5 && videoReady;
       card.videoMix = mix(card.videoMix, isVideo ? 1 : 0, 1 - Math.pow(0.88, dt));
 
       // Name tag: top of the slice, centred on it; fades out as the slice opens.
-      const o = 0.5 * clamp(1 - card.active * 2.5, 0, 1) * fA;
+      const isHoveredSlice = hoveredSlot === s;
+      const o = (isHoveredSlice ? 0.95 : 0.5) * clamp(1 - card.active * 2.5, 0, 1) * fA;
       const tq = Math.round(o * 20) / 20;
+      tag.el.classList.toggle('is-hover', isHoveredSlice);
       if (tq !== tag.shown) {
         tag.el.style.opacity = String(tq);
         tag.shown = tq;
@@ -1230,13 +1340,14 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
           card.mesh.scale.set(w, h, 1);
           card.plane = [w, h];
           card.alpha = gA * g.fade * smooth(lf);
+          card.trans = clamp(viewWave * 0.85 + (1 - lf) * 0.45, 0, 0.9);
           card.rowY = y;
           card.bend = -0.06; // a slight convex foreshortening of each card
           card.scale = 0.5 * g.k;
           card.cell = g.k > 1.2 ? 4 : 3;
           card.active = 1;
           card.videoMix = 0;
-          if (view === 'gallery') drawn.push({ x, y, w, h, d: 99, item: -1, still: si });
+          if (view === 'gallery') drawn.push({ x, y, w, h, d: 99, slot: -1, item: -1, still: si });
         }
       }
       if (asked) busy = true;
@@ -1266,11 +1377,11 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     u.uTime!.value = now / 1000;
     if (videoReady) u.uVideo!.value = [video.videoWidth || 1280, video.videoHeight || 720];
 
-    // At rest (nothing moving, no lens or view change) the only motion is the slow slice
+    // At rest (nothing moving, no view change) the only motion is the slow slice
     // drift and the 25 fps clip, so ~30 fps is enough and halves the GPU load.
     const settled =
-      dragX === null && speed === 0 && gs === 0 && !busy && !viewStart && Math.abs(hover - hoverTarget) < 0.01 &&
-      Math.abs(velocity) < 0.002 && gVelS < 0.002 && !(hover > 0.01 && now - lastMove < 250);
+      dragX === null && speed === 0 && gs === 0 && !busy && !viewStart &&
+      Math.abs(velocity) < 0.002 && gVelS < 0.002;
     if (!settled || now - lastRender > 30) {
       renderer.render({ scene, camera });
       lastRender = now;
@@ -1300,6 +1411,14 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     } else {
       video.pause();
     }
+  });
+
+  // Fall back to the CSS scroll-snap strip if the GPU context is lost.
+  gl.canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    running = false;
+    video.pause();
+    root.classList.remove('is-gl', 'gl-soon');
   });
 
   new ResizeObserver(resize).observe(stage);

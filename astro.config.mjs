@@ -1,6 +1,7 @@
 // @ts-check
 import { defineConfig, fontProviders } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
+import pruneBuild from './src/integrations/prune-build';
 
 // Production URL used for canonical, hreflang, OG and the sitemap.
 // Change this when a custom domain is added.
@@ -20,6 +21,7 @@ export default defineConfig({
       filter: (page) => !page.includes('/styleguide'),
       i18n: { defaultLocale: 'en', locales: { en: 'en', vi: 'vi' } },
     }),
+    pruneBuild(),
   ],
   fonts: [
     {

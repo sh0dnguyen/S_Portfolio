@@ -12,6 +12,13 @@
 ::view-transition-group(hud) {
   animation: none;
 }
+::view-transition-old(hud) {
+  animation: none;
+  opacity: 0;
+}
+::view-transition-new(hud) {
+  animation: none;
+}
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: var(--t-mid);
@@ -19,22 +26,22 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   ::view-transition-old(root) {
-    animation: vt-out 320ms cubic-bezier(0.33, 0, 0.67, 1) both;
+    animation: vt-out 300ms cubic-bezier(0.33, 0, 0.67, 1) both;
   }
   ::view-transition-new(root) {
-    animation: vt-in 560ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
+    animation: vt-in 500ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
   }
 }
 @keyframes vt-out {
   to {
     opacity: 0;
-    transform: translateY(-10px);
+    transform: translateY(-10px) scale(0.992);
   }
 }
 @keyframes vt-in {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(12px) scale(0.994);
   }
 }
 /* Work titles morph between Home, /works and the project page (same view-transition-name). */
@@ -50,14 +57,14 @@
     .reveal {
       animation: reveal linear both;
       animation-timeline: view();
-      animation-range: entry 0% entry 55%;
+      animation-range: entry 0% entry 50%;
     }
   }
 }
 @keyframes reveal {
   from {
     opacity: 0;
-    transform: translateY(var(--s-6));
+    transform: translateY(14px);
   }
 }
 
@@ -104,6 +111,7 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   scrollbar-color: var(--line-strong) var(--bg);
+  scroll-padding-top: calc(var(--edge) + 4.5rem);
 }
 
 body {
@@ -176,6 +184,12 @@ button {
   border: 0;
   padding: 0;
   cursor: pointer;
+  transition: transform 120ms var(--ease);
+}
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled):not(.still):not(.cell):active {
+    transform: scale(0.97);
+  }
 }
 
 :focus-visible {
@@ -310,6 +324,10 @@ button {
    a small skew per letter rather than an italic font file, so it costs no download. */
 .sc-letters {
   display: inline-block;
+}
+.sc-word {
+  display: inline-block;
+  white-space: nowrap;
 }
 .sc-ch {
   display: inline-block;

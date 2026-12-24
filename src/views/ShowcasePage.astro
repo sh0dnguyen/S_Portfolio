@@ -1,8 +1,7 @@
 ---
 /**
- * Showcase, laid out like a system log (ref: UNVEIL "system log" index): a mono header line,
- * a short statement, every project as a lettered entry (A), (B)… scattered across a 12-column
- * grid, a "> " note, then large tiles with square column markers along their top edge.
+ * Showcase: a large title, every project as a numbered entry 01, 02…, then the covers, all the
+ * same size. List and covers share one hairline grid.
  * Hovering an index entry lights its tile and plays the clip there; tiles play on hover too.
  */
 import { Image } from 'astro:assets';
@@ -10,146 +9,68 @@ import Base from '../layouts/Base.astro';
 import { getWorks } from '../lib/works';
 import { localePath, t, type Lang } from '../i18n/t';
 import { hasVietnamese } from '../lib/vietnamese';
-import { SITE } from '../site';
 
 interface Props {
   lang: Lang;
 }
 const { lang } = Astro.props;
 const works = await getWorks(lang);
-const pad = (i: number, n = 2) => String(i).padStart(n, '0');
-const letter = (i: number) => (i < 26 ? '' : String.fromCharCode(64 + Math.floor(i / 26))) + String.fromCharCode(65 + (i % 26));
-const now = new Date();
-const stamp = `${pad(now.getDate())}${pad(now.getMonth() + 1)}${String(now.getFullYear()).slice(2)}`;
-// Scatter, denser (sh0d: "dày hơn"): every grid row holds two entries and two fragments, so
-// the index reads as a full set of log columns instead of a few islands. Rows alternate
-// between two fixed patterns (entry = 3 columns, fragment = 2) and drops stay at 0–1 line,
-// so it is restless but orderly ("quá loạn") and the same on every build.
-const ROW_A = [
-  { k: 'work', c: 1, d: 0 },
-  { k: 'frag', c: 5, d: 1 },
-  { k: 'work', c: 7, d: 1 },
-  { k: 'frag', c: 11, d: 0 },
-] as const;
-const ROW_B = [
-  { k: 'frag', c: 1, d: 1 },
-  { k: 'work', c: 4, d: 0 },
-  { k: 'frag', c: 8, d: 2 },
-  { k: 'work', c: 10, d: 1 },
-] as const;
-// Stray technical fragments between entries (decorative, aria-hidden).
-const FRAGS = [
-  'N 21°01′ / E 105°51′',
-  'FRAME 0001—0240',
-  'REC ■ 00:00:10:00',
-  'EXR / ACEScg / OCIO',
-  '>>> RENDER_QUEUE OK',
-  '25 FPS · 2560×1440',
-];
-type Row = { kind: 'work'; i: number; c: number; d: number } | { kind: 'frag'; t: string; c: number; d: number };
-const rows: Row[] = [];
-let wi = 0;
-let fi = 0;
-for (let r = 0; wi < works.length; r++) {
-  for (const slot of r % 2 ? ROW_B : ROW_A) {
-    if (wi >= works.length) break;
-    if (slot.k === 'work') rows.push({ kind: 'work', i: wi++, c: slot.c, d: slot.d });
-    else if (fi < FRAGS.length) rows.push({ kind: 'frag', t: FRAGS[fi++]!, c: slot.c, d: slot.d });
-  }
-}
-const name = SITE.name.toUpperCase();
+const num = (i: number) => String(i + 1).padStart(2, '0');
 ---
 
-<Base lang={lang} path="/showcase/" title={t(lang, 'meta.showcase')} description={t(lang, 'meta.showcaseDescription')} vietnamese={{ mono: hasVietnamese(...works.map((w) => w.title)) }}>
+<Base lang={lang} path="/showcase/" title={t(lang, 'meta.showcase')} description={t(lang, 'meta.showcaseDescription')} vietnamese={{ sans: hasVietnamese(...works.map((w) => w.title)), mono: hasVietnamese(...works.map((w) => w.title)) }}>
   <div class="showcase container">
-    <header class="log mono">
-      <p class="log-line">
-        <span>[ OS</span><span>{name}®</span><span>{pad(works.length)} ]</span>
-      </p>
-      <p class="log-mid muted" aria-hidden="true">SYS.LOG // v2.6</p>
-      <p class="log-right">{name}, {t(lang, 'showcase.based')} © {now.getFullYear()}</p>
+    <header class="intro">
+      <h1>{t(lang, 'showcase.title')}<sup class="mono" aria-hidden="true">{works.length}</sup></h1>
+      <p>{t(lang, 'showcase.statement')}</p>
     </header>
-
-    <section class="intro mono">
-      <h1 class="intro-id">
-        <span>001</span>
-        <span>
-          {name}®<br />{t(lang, 'showcase.title')}<br />{stamp}
-        </span>
-      </h1>
-      <p class="intro-text">{t(lang, 'showcase.statement')}</p>
-    </section>
 
     <ol class="index mono" role="list">
       {
-        rows.map((r) => {
-          if (r.kind === 'frag')
-            return (
-              <li class="frag muted" aria-hidden="true" style={`--c: ${r.c}; --d: ${r.d}`}>
-                {/* Accent only on the small square marks, never on whole lines of text. */}
-                {r.t.split('■').map((part, k) => (
-                  <>
-                    {k > 0 && <span class="frag-mark">■</span>}
-                    {part}
-                  </>
-                ))}
-              </li>
-            );
-          const w = works[r.i]!;
-          const i = r.i;
-          return (
-            <li class:list={{ right: r.c >= 9 }} style={`--c: ${r.c}; --d: ${r.d}`}>
-              <a href={localePath(lang, `/works/${w.slug}/`)} data-sc-entry={i}>
-                <span class="idx">({letter(i)})</span>
-                <span class="entry">
-                  <span class="entry-title">
-                    <span data-scramble>{w.title}</span>
-                    <span class="cursor" aria-hidden="true">_</span>
-                  </span>
-                  <span class="entry-meta">
-                    {w.data.category.join(' / ')} · {w.data.year}
-                  </span>
-                  {w.data.tools.length > 0 && <span class="entry-meta">{w.data.tools.join(' / ')}</span>}
-                </span>
-              </a>
-            </li>
-          );
-        })
-      }
-      <li class="note" style={`--c: ${works.length % 2 ? 5 : 4}`}>
-        <span aria-hidden="true">&gt;</span>
-        <span>{t(lang, 'showcase.note')}</span>
-      </li>
-    </ol>
-
-    <ol class="tiles" role="list">
-      {
         works.map((w, i) => (
-          <li class="tile reveal">
-            <a href={localePath(lang, `/works/${w.slug}/`)} tabindex="-1" aria-hidden="true" data-sc data-sc-tile={i}>
-              <span class="tick tick-l" />
-              <span class="tick tick-r" />
-              <div class="tile-media">
-                <Image
-                  src={w.data.cover}
-                  alt=""
-                  widths={[640, 960, 1280]}
-                  sizes="(min-width: 900px) 46vw, 100vw"
-                  loading={i < 2 ? 'eager' : 'lazy'}
-                  decoding="async"
-                />
-                {w.clip && <video muted loop playsinline preload="none" data-mp4={w.clip.mp4} data-webm={w.clip.webm ?? ''} />}
-              </div>
-              <span class="tile-cap mono">
-                <span>({letter(i)})</span>
-                <span data-scramble>{w.title}</span>
-                <span class="muted">{w.data.role.slice(0, 2).join(', ')}</span>
+          <li>
+            <a href={localePath(lang, `/works/${w.slug}/`)} data-sc-entry={i}>
+              <span class="idx">{num(i)}</span>
+              <span class="entry">
+                <span class="entry-title" data-scramble>{w.title}</span>
+                <span class="entry-meta">
+                  {w.data.category.join(' / ')} · {w.data.year}
+                </span>
               </span>
             </a>
           </li>
         ))
       }
     </ol>
+
+    <div class="tiles">
+      {
+        works.map((w, i) => (
+          <a class="tile" href={localePath(lang, `/works/${w.slug}/`)} tabindex="-1" aria-hidden="true" data-sc-tile={i}>
+            <div class="tile-media">
+              <span class="tick tl" aria-hidden="true"></span>
+              <span class="tick tr" aria-hidden="true"></span>
+              <span class="tick bl" aria-hidden="true"></span>
+              <span class="tick br" aria-hidden="true"></span>
+              <Image
+                src={w.data.cover}
+                alt=""
+                widths={[480, 720, 960, 1280]}
+                sizes="(min-width: 1440px) 655px, (min-width: 720px) 45vw, 88vw"
+                loading={i < 2 ? 'eager' : 'lazy'}
+                decoding="async"
+              />
+              {w.clip && <video muted loop playsinline preload="none" data-mp4={w.clip.mp4} data-webm={w.clip.webm ?? ''} />}
+            </div>
+            <span class="tile-title">{w.title}</span>
+            <span class="tile-meta mono">
+              <span>{w.data.role.slice(0, 3).join(' / ')}</span>
+              <span class="tile-year">{w.data.year}</span>
+            </span>
+          </a>
+        ))
+      }
+    </div>
   </div>
 </Base>
 
@@ -158,10 +79,13 @@ const name = SITE.name.toUpperCase();
   const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const tiles = new Map<string, HTMLAnchorElement>();
+  const entries = new Map<string, HTMLAnchorElement>();
   document.querySelectorAll<HTMLAnchorElement>('[data-sc-tile]').forEach((a) => tiles.set(a.dataset.scTile!, a));
+  document.querySelectorAll<HTMLAnchorElement>('[data-sc-entry]').forEach((a) => entries.set(a.dataset.scEntry!, a));
 
-  const play = (tile: HTMLAnchorElement) => {
+  const play = (id: string, tile: HTMLAnchorElement) => {
     tile.classList.add('is-on');
+    entries.get(id)?.classList.add('is-linked');
     if (still) return;
     const video = tile.querySelector('video');
     if (!video) return;
@@ -171,22 +95,23 @@ const name = SITE.name.toUpperCase();
     }
     video.play().then(() => tile.classList.add('is-playing')).catch(() => {});
   };
-  const stop = (tile: HTMLAnchorElement) => {
+  const stop = (id: string, tile: HTMLAnchorElement) => {
     tile.classList.remove('is-on', 'is-playing');
+    entries.get(id)?.classList.remove('is-linked');
     tile.querySelector('video')?.pause();
   };
 
   if (fine) {
-    tiles.forEach((tile) => {
-      tile.addEventListener('pointerenter', () => play(tile));
-      tile.addEventListener('pointerleave', () => stop(tile));
+    tiles.forEach((tile, id) => {
+      tile.addEventListener('pointerenter', () => play(id, tile));
+      tile.addEventListener('pointerleave', () => stop(id, tile));
     });
   }
-  document.querySelectorAll<HTMLAnchorElement>('[data-sc-entry]').forEach((a) => {
-    const tile = tiles.get(a.dataset.scEntry!);
+  entries.forEach((a, id) => {
+    const tile = tiles.get(id);
     if (!tile) return;
-    const on = () => play(tile);
-    const off = () => stop(tile);
+    const on = () => play(id, tile);
+    const off = () => stop(id, tile);
     if (fine) {
       a.addEventListener('pointerenter', on);
       a.addEventListener('pointerleave', off);
@@ -194,125 +119,75 @@ const name = SITE.name.toUpperCase();
     a.addEventListener('focus', on);
     a.addEventListener('blur', off);
   });
+
 </script>
 
 <style>
   .showcase {
-    padding-top: calc(var(--s-9) + var(--s-5));
+    padding-top: calc(var(--s-9) + var(--s-6));
     padding-bottom: var(--s-10);
-    --cols: 12;
   }
   .mono {
-    font-weight: 600;
-  }
-
-  /* [ OS   SH0D®   04 ]                          SH0D, HANOI © 2026 */
-  .log {
-    display: grid;
-    grid-template-columns: repeat(var(--cols), 1fr);
-    gap: var(--s-3);
-    margin-bottom: var(--s-8);
-  }
-  .log p {
-    margin: 0;
-  }
-  .log-line {
-    grid-column: 2 / span 4;
-    display: flex;
-    justify-content: space-between;
-  }
-  .log-mid {
-    grid-column: 7 / span 2;
-    margin-top: 2.8em !important;
-  }
-  .log-right {
-    grid-column: 9 / -1;
-    text-align: right;
-    color: var(--muted);
+    font-weight: 500;
   }
 
   .intro {
     display: grid;
-    grid-template-columns: repeat(var(--cols), 1fr);
-    gap: var(--s-3);
-    margin-bottom: var(--s-6);
-  }
-  .intro-id {
-    grid-column: 3 / span 4;
-    display: flex;
     gap: var(--s-5);
-    margin: 0;
-    font: inherit;
-    font-weight: 600;
-    line-height: 1.4;
-    text-transform: uppercase;
+    margin-bottom: var(--s-8);
   }
-  .intro-text {
-    grid-column: 7 / -1;
-    margin: 0;
-    max-width: 52ch;
-    text-transform: none;
+  .intro h1 {
+    margin: 0 0 0 -0.05em;
+    font-size: clamp(3.75rem, 15vw, 13.5rem);
+    font-weight: 500;
+    letter-spacing: -0.055em;
+    line-height: 1;
+  }
+  .intro sup {
+    margin-left: 0.9em;
+    vertical-align: top;
+    position: relative;
+    top: 1.2em;
+    font-size: var(--step-1);
     letter-spacing: 0;
+    color: var(--accent);
+  }
+  .intro p {
+    margin: 0;
+    max-width: 40ch;
+    font-size: var(--step-1);
     line-height: 1.4;
   }
 
-  /* (A) TITLE_ / category / year, scattered on 12 columns. */
+  /* One hairline grid: the container draws top + left, each cell right + bottom. */
+  .index,
+  .tiles {
+    display: grid;
+    grid-auto-rows: 1fr; /* every cell the same height, even when a line wraps */
+    border: solid var(--line);
+    border-width: 1px 0 0 1px;
+  }
+  .index > li,
+  .tile {
+    border: solid var(--line);
+    border-width: 0 1px 1px 0;
+    padding: var(--s-4);
+    transition:
+      background var(--t-fast) var(--ease),
+      opacity var(--t-mid) var(--ease);
+  }
+
+  /* 01 TITLE, category, year. */
   .index {
     list-style: none;
-    margin: 0 0 var(--s-9);
+    margin: 0 0 var(--s-8);
     padding: 0;
-    display: grid;
-    grid-template-columns: repeat(var(--cols), 1fr);
-    /* Row gap is the only air between full rows; drops add at most a line or two. */
-    gap: var(--s-6) var(--s-3);
-    align-items: start;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     text-transform: uppercase;
-  }
-  .index li {
-    grid-column: var(--c) / span 3;
-    margin-top: calc(var(--d, 0) * 1.35em);
-  }
-  .index li.right {
-    grid-column: var(--c) / span 3;
-    justify-self: end;
-    text-align: right;
-  }
-  .index li.right a {
-    grid-template-columns: 1fr 3.2em;
-  }
-  .index li.right .idx {
-    order: 2;
-    text-align: right;
-  }
-  .index .frag {
-    grid-column: var(--c) / span 2;
-    font-weight: 400;
-    font-size: 0.7rem;
-    letter-spacing: 0.08em;
-    white-space: nowrap;
-  }
-  .index .frag:nth-child(4n) {
-    color: var(--text);
-  }
-  .frag-mark {
-    color: var(--accent);
-  }
-  .cursor {
-    color: var(--accent);
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .cursor {
-      animation: blink 1.1s steps(1) infinite;
-    }
-  }
-  @keyframes blink {
-    50% {
-      opacity: 0;
-    }
   }
   .index a {
     display: grid;
-    grid-template-columns: 3.2em 1fr;
+    grid-template-columns: 2.6em 1fr;
     align-items: baseline;
     text-decoration: none;
     color: var(--text);
@@ -320,6 +195,8 @@ const name = SITE.name.toUpperCase();
   }
   .idx {
     color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    transition: color var(--t-fast) var(--ease);
   }
   .entry {
     display: grid;
@@ -333,78 +210,83 @@ const name = SITE.name.toUpperCase();
     letter-spacing: 0.01em;
     line-height: 1.2;
     margin-bottom: 2px;
-    transition: color var(--t-fast) var(--ease);
+    transition:
+      color var(--t-fast) var(--ease),
+      transform var(--t-mid) var(--ease);
   }
   .entry-meta {
     font-weight: 400;
     color: var(--muted);
-  }
-  /* Hover: the entry brightens (the blinking accent cursor is its mark). */
-  .idx {
     transition: color var(--t-fast) var(--ease);
   }
-  .index a:focus-visible .idx {
-    color: var(--text);
+  /* Hover / focus: cell lifts subtly, number turns red, title nudges right, siblings dim. */
+  .index > li:has(a:focus-visible),
+  .index > li:has(a:global(.is-linked)) {
+    background: var(--raised);
+  }
+  .index a:focus-visible .idx,
+  .index a:global(.is-linked) .idx {
+    color: var(--accent);
+  }
+  .index a:focus-visible .entry-title,
+  .index a:global(.is-linked) .entry-title {
+    transform: translateX(4px);
+  }
+  .index:has(a:focus-visible) > li:not(:has(a:focus-visible)) {
+    opacity: 0.45;
   }
   @media (hover: hover) {
+    .index:hover > li:not(:hover) {
+      opacity: 0.45;
+    }
+    .index > li:hover {
+      background: var(--raised);
+    }
     .index a:hover .idx {
+      color: var(--accent);
+    }
+    .index a:hover .entry-title {
+      transform: translateX(4px);
+    }
+    .index a:hover .entry-meta {
       color: var(--text);
     }
   }
-  .index .note {
-    grid-column: var(--c) / span 5;
-    margin-top: var(--s-7);
-    display: grid;
-    grid-template-columns: 1.6em 1fr;
-    margin-top: var(--s-5);
-    text-transform: none;
-    letter-spacing: 0;
-    line-height: 1.4;
-  }
-
-  /* Tiles with square column markers on the top edge. */
   .tiles {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: var(--s-8) var(--s-5);
+    grid-template-columns: minmax(0, 1fr);
   }
-  @media (min-width: 900px) {
-    .tiles {
-      grid-template-columns: 1fr 1fr;
-    }
-  }
-  .tile a {
-    position: relative;
+  .tile {
     display: grid;
-    gap: var(--s-3);
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
     text-decoration: none;
     color: inherit;
-    padding-top: var(--s-3);
   }
-  .tick {
-    position: absolute;
-    top: 0;
-    width: 7px;
-    height: 7px;
-    background: var(--text);
-    transition: background var(--t-fast) var(--ease);
+  .tile-title {
+    margin-top: var(--s-4);
+    font-size: var(--step-2);
+    font-weight: 500;
+    letter-spacing: var(--tracking-display);
+    line-height: 1.15;
+    text-transform: uppercase;
+    transition: transform var(--t-mid) var(--ease);
   }
-  .tick-l {
-    left: 0;
+  .tile-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--s-4);
+    margin-top: var(--s-2);
+    font-weight: 400;
+    color: var(--muted);
   }
-  .tick-r {
-    right: 0;
-  }
-  .tile a:global(.is-on) .tick {
-    background: var(--accent);
+  .tile-year {
+    font-variant-numeric: tabular-nums;
+    transition: color var(--t-fast) var(--ease);
   }
   .tile-media {
     position: relative;
-    aspect-ratio: 16 / 9;
     overflow: hidden;
+    aspect-ratio: 16 / 9;
     background: var(--raised);
   }
   .tile-media :global(img),
@@ -415,66 +297,81 @@ const name = SITE.name.toUpperCase();
     height: 100%;
     object-fit: cover;
   }
+  .tile-media :global(img) {
+    transition:
+      transform var(--t-slow) var(--ease),
+      filter var(--t-slow) var(--ease);
+  }
   .tile-media video {
     opacity: 0;
     transition: opacity var(--t-mid) var(--ease);
   }
-  .tile a:global(.is-playing) video {
+  .tile:global(.is-playing) video {
     opacity: 1;
   }
-  .tile-cap {
-    display: grid;
-    grid-template-columns: 3.2em auto 1fr;
-    gap: var(--s-2);
-    text-transform: uppercase;
+  /* Corner + registration marks fade in cleanly on hover. */
+  .tick {
+    position: absolute;
+    z-index: 2;
+    width: 11px;
+    height: 11px;
+    pointer-events: none;
+    opacity: 0;
+    background:
+      linear-gradient(var(--text), var(--text)) center / 100% 1px no-repeat,
+      linear-gradient(var(--text), var(--text)) center / 1px 100% no-repeat;
+    transition:
+      opacity var(--t-fast) var(--ease),
+      transform var(--t-mid) var(--ease);
   }
-  .tile-cap .muted {
-    text-align: right;
+  .tick.tl { left: 10px; top: 10px; transform: translate(-4px, -4px); }
+  .tick.tr { right: 10px; top: 10px; transform: translate(4px, -4px); }
+  .tick.bl { left: 10px; bottom: 10px; transform: translate(-4px, 4px); }
+  .tick.br { right: 10px; bottom: 10px; transform: translate(4px, 4px); }
+  @media (hover: hover) {
+    .tiles:hover .tile:not(:hover) {
+      opacity: 0.55;
+    }
+    .tile:is(:hover, :global(.is-on)) {
+      background: var(--raised);
+    }
+    .tile:is(:hover, :global(.is-on)) .tile-media :global(img) {
+      transform: scale(1.03);
+      filter: brightness(1.04);
+    }
+    .tile:is(:hover, :global(.is-on)) .tick {
+      opacity: 0.78;
+      transform: translate(0, 0);
+    }
+    .tile:is(:hover, :global(.is-on)) .tile-title {
+      transform: translateX(4px);
+    }
+    .tile:is(:hover, :global(.is-on)) .tile-year {
+      color: var(--accent);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .entry-title,
+    .tile-title,
+    .tile-media :global(img),
+    .tick {
+      transform: none !important;
+    }
+  }
+  @media (min-width: 720px) {
+    .tiles {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
-  /* Phones: one column of everything, the scatter collapses to a plain indented list. */
-  @media (max-width: 720px) {
-    .showcase {
-      --cols: 6;
-    }
-    .log-line {
-      grid-column: 1 / span 4;
-    }
-    .log-mid {
-      display: none;
-    }
-    .log-right {
-      grid-column: 5 / -1;
-    }
-    .intro-id,
-    .intro-text {
-      grid-column: 1 / -1;
-    }
-    /* One column: the desktop start columns become an indent only. */
+  @media (max-width: 1080px) {
     .index {
-      display: flex;
-      flex-direction: column;
-      gap: var(--s-4);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .index li,
-    .index li.right,
-    .index .frag,
-    .index .note {
-      justify-self: stretch;
-      text-align: left;
-      /* Entries now reach column 10; a gentle step keeps long titles from breaking. */
-      padding-left: calc((var(--c) - 1) * 2.5%);
-      margin-top: calc(var(--d, 0) * 0.6em);
-    }
-    .index li.right a {
-      grid-template-columns: 3.2em 1fr;
-    }
-    .index li.right .idx {
-      order: 0;
-      text-align: left;
-    }
-    .index .frag {
-      white-space: normal;
+  }
+  @media (max-width: 719px) {
+    .index {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

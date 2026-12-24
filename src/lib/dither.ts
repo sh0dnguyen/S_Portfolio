@@ -31,7 +31,16 @@ export interface DitherOptions {
   accent?: number;
 }
 
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const BAYER8 = [
+  0, 32, 8, 40, 2, 34, 10, 42,
+  48, 16, 56, 24, 50, 18, 58, 26,
+  12, 44, 4, 36, 14, 46, 6, 38,
+  60, 28, 52, 20, 62, 30, 54, 22,
+  3, 35, 11, 43, 1, 33, 9, 41,
+  51, 19, 59, 27, 49, 17, 57, 25,
+  15, 47, 7, 39, 13, 45, 5, 37,
+  63, 31, 55, 23, 61, 29, 53, 21,
+];
 const HI = [0xf8, 0xf8, 0xf8];
 const MID = [0x88, 0x88, 0x88];
 const ACCENT = [0xff, 0x1e, 0x00];
@@ -78,24 +87,52 @@ export async function ditherPng(src: string, o: DitherOptions): Promise<Buffer> 
   const floor = o.floor ?? 0.12;
   const accent = o.accent ?? 0;
   const lum = (r: number, c: number) => data[Math.min(o.rows - 1, Math.max(0, r)) * o.cols + Math.min(o.cols - 1, Math.max(0, c))]! / 255;
+  const plot = (px: number, py: number, rgb: number[]) => {
+    const i = (py * W + px) * 4;
+    out[i] = rgb[0]!;
+    out[i + 1] = rgb[1]!;
+    out[i + 2] = rgb[2]!;
+    out[i + 3] = 255;
+  };
   for (let r = 0; r < o.rows; r++) {
     for (let c = 0; c < o.cols; c++) {
-      const l = Math.pow(data[r * o.cols + c]! / 255, gamma);
-      const thr = (BAYER[(r & 3) * 4 + (c & 3)]! / 16) * 0.92 + 0.06;
+      // Subtle local contrast boost (STIIL sharpening feel) so silhouettes read crisply in the backdrop.
+      const v = lum(r, c);
+      const avg = (lum(r - 1, c) + lum(r + 1, c) + lum(r, c - 1) + lum(r, c + 1)) * 0.25;
+      const sharpV = Math.min(1, Math.max(0, v + 0.35 * (v - avg)));
+      const l = Math.pow(sharpV, gamma);
+      const thr = (BAYER8[(r & 7) * 8 + (c & 7)]! / 64) * 0.92 + 0.04;
       if (l < floor || l < thr) continue;
-      let rgb = l > 0.55 ? HI : MID;
+      let rgb = l > 0.56 ? HI : MID;
+      let isEdgeAccent = false;
       if (accent > 0) {
         // Edge strength: how far the cell's tone jumps against its neighbours.
         const e = Math.max(Math.abs(lum(r, c + 2) - lum(r, c - 2)), Math.abs(lum(r + 2, c) - lum(r - 2, c)));
-        if (e > 0.45 && cellHash(r, c) < accent) rgb = ACCENT;
+        if (e > 0.38 && cellHash(r, c) < accent) {
+          rgb = ACCENT;
+          isEdgeAccent = true;
+        }
       }
-      for (let y = 0; y < o.dot; y++) {
-        let i = ((r * o.pitch + y) * W + c * o.pitch) * 4;
-        for (let x = 0; x < o.dot; x++, i += 4) {
-          out[i] = rgb[0]!;
-          out[i + 1] = rgb[1]!;
-          out[i + 2] = rgb[2]!;
-          out[i + 3] = 255;
+      // STIIL-inspired multi-scale geometric dither:
+      // - Highlights & accent edge sparks -> dense solid square mark
+      // - Mid-tones -> hollow 1 px concentric square frame (architectural stipple texture)
+      // - Low-mids -> compact inner core dot
+      const x0 = c * o.pitch;
+      const y0 = r * o.pitch;
+      if (isEdgeAccent || l > 0.62) {
+        for (let y = 0; y < o.dot; y++) {
+          for (let x = 0; x < o.dot; x++) plot(x0 + x, y0 + y, rgb);
+        }
+      } else if (l > 0.36 && o.dot >= 4) {
+        for (let y = 0; y < o.dot; y++) {
+          for (let x = 0; x < o.dot; x++) {
+            if (x === 0 || y === 0 || x === o.dot - 1 || y === o.dot - 1) plot(x0 + x, y0 + y, rgb);
+          }
+        }
+      } else {
+        const pad = Math.floor((o.dot - 2) / 2);
+        for (let y = 0; y < 2; y++) {
+          for (let x = 0; x < 2; x++) plot(x0 + pad + x, y0 + pad + y, rgb);
         }
       }
     }

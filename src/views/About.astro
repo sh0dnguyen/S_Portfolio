@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { Image, getImage } from 'astro:assets';
 import Base from '../layouts/Base.astro';
 import { t, type Lang } from '../i18n/t';
-import { SITE, profiles } from '../site';
+import { SITE, instagramUrl, profiles } from '../site';
 import portrait from '../assets/portrait.jpg';
 
 interface Props {
@@ -21,7 +21,7 @@ const tools = ['Blender', 'After Effects', 'ACEScg / OCIO', 'EXR'];
 const links = profiles();
 const site = Astro.site ?? new URL(Astro.url.origin);
 const hasContact = Boolean(SITE.email) || links.length > 0 || hasCv;
-const entries = hasContact ? 5 : 4;
+const entries = (hasContact ? 5 : 4) + (SITE.affiliations.length > 0 ? 1 : 0);
 const name = SITE.name.toUpperCase();
 const year = new Date().getFullYear();
 const pad = (i: number) => String(i).padStart(2, '0');
@@ -53,6 +53,7 @@ const jsonLd = {
   title={t(lang, 'meta.about')}
   description={t(lang, 'meta.aboutDescription')}
   jsonLd={jsonLd}
+  vietnamese={{ mono: true }}
 >
   <article class="poster container">
     <header class="p-head">
@@ -114,7 +115,6 @@ const jsonLd = {
           <dt><span class="idx" aria-hidden="true">(A)</span>{t(lang, 'about.based')}</dt>
           <dd>{SITE.location[lang]}</dd>
         </dl>
-        <p class="frag muted" aria-hidden="true" style="--c: 6; --c2: 4; --d: 2">N 21°01′ / E 105°51′</p>
         <dl class="item right" style="--c: 10; --c2: 4; --d: 1">
           <dt><span class="idx" aria-hidden="true">(B)</span>{t(lang, 'about.languages')}</dt>
           <dd>{t(lang, 'about.languagesText')}</dd>
@@ -123,7 +123,6 @@ const jsonLd = {
           <dt><span class="idx" aria-hidden="true">(C)</span>{t(lang, 'about.pipeline')}</dt>
           <dd>{t(lang, 'about.pipelineText')}</dd>
         </dl>
-        <p class="frag muted" aria-hidden="true" style="--c: 10; --c2: 5; --d: 3">EXR / ACEScg / OCIO</p>
         <dl class="item" style="--c: 1; --c2: 1; --d: 1">
           <dt><span class="idx" aria-hidden="true">(D)</span>{t(lang, 'about.tools')}</dt>
           <dd>
@@ -133,9 +132,24 @@ const jsonLd = {
           </dd>
         </dl>
         {
-          hasContact && (
+          SITE.affiliations.length > 0 && (
             <dl class="item" style="--c: 6; --c2: 4; --d: 2">
-              <dt><span class="idx" aria-hidden="true">(E)</span>{t(lang, 'about.contact')}</dt>
+              <dt><span class="idx" aria-hidden="true">(E)</span>{t(lang, 'about.affiliations')}</dt>
+              <dd class="links">
+                {SITE.affiliations.map((a) => (
+                  <a href={instagramUrl(a.handle)} rel="noopener" target="_blank">
+                    {a.label} <span aria-hidden="true">↗</span>
+                    <span class="cursor" aria-hidden="true">_</span>
+                  </a>
+                ))}
+              </dd>
+            </dl>
+          )
+        }
+        {
+          hasContact && (
+            <dl class="item" style="--c: 2; --c2: 1; --d: 1">
+              <dt><span class="idx" aria-hidden="true">({SITE.affiliations.length > 0 ? 'F' : 'E'})</span>{t(lang, 'about.contact')}</dt>
               <dd class="links">
                 {SITE.email && (
                   <a href={`mailto:${SITE.email}`}>
@@ -160,9 +174,6 @@ const jsonLd = {
           )
         }
         {/* Accent only on the small square mark. */}
-        <p class="frag muted" aria-hidden="true" style="--c: 11; --c2: 5; --d: 4">
-          GMT+7 <span class="frag-mark">■</span> {year}
-        </p>
       </div>
     </section>
     </div>
@@ -290,6 +301,11 @@ const jsonLd = {
     band.addEventListener('pointerleave', (e) => {
       if (e.pointerType !== 'mouse') return;
       size(0);
+    });
+    // Touch devices (including Safari/Firefox without view() timelines): tap toggles the photo.
+    band.addEventListener('click', (e) => {
+      if (matchMedia('(hover: hover)').matches && e.detail > 0) return;
+      band.classList.toggle('is-touch-photo');
     });
   }
 </script>
@@ -419,6 +435,10 @@ const jsonLd = {
       opacity: 0.85;
       transition: none;
       filter: grayscale(1) contrast(0.92) brightness(0.9);
+      -webkit-mask-image: radial-gradient(circle closest-side, #000 82%, transparent 100%);
+      -webkit-mask-repeat: no-repeat;
+      -webkit-mask-size: var(--ps, 0px) var(--ps, 0px);
+      -webkit-mask-position: var(--px, 0px) var(--py, 0px);
       mask-image: radial-gradient(circle closest-side, #000 82%, transparent 100%);
       mask-repeat: no-repeat;
       mask-size: var(--ps, 0px) var(--ps, 0px);
@@ -429,12 +449,23 @@ const jsonLd = {
        crossfading to full outside with the same feather. */
     .band.is-spot .ascii {
       z-index: 1;
+      -webkit-mask-image: linear-gradient(#000, #000), radial-gradient(circle closest-side, rgb(0 0 0 / 0.35) 82%, transparent 100%);
+      -webkit-mask-repeat: no-repeat;
+      -webkit-mask-size: 100% 100%, var(--cs, 0px) var(--cs, 0px);
+      -webkit-mask-position: 0 0, var(--cx, 0px) var(--cy, 0px);
+      -webkit-mask-composite: xor;
       mask-image: linear-gradient(#000, #000), radial-gradient(circle closest-side, rgb(0 0 0 / 0.35) 82%, transparent 100%);
       mask-repeat: no-repeat;
       mask-size: 100% 100%, var(--cs, 0px) var(--cs, 0px);
       mask-position: 0 0, var(--cx, 0px) var(--cy, 0px);
       mask-composite: exclude;
     }
+  }
+  .band.is-touch-photo :global(img) {
+    opacity: 0.92;
+  }
+  .band.is-touch-photo .ascii {
+    opacity: 0.28;
   }
   @media (hover: none) and (prefers-reduced-motion: no-preference) {
     @supports (animation-timeline: view()) {
@@ -452,11 +483,11 @@ const jsonLd = {
   }
 
   /* The info, as a system log (same language as Showcase): a log bar, a "> " prompt,
-     then lettered entries scattered across 12 columns with a few stray fragments. */
+     then lettered entries scattered across 12 columns. */
   .info {
     --cols: 12;
     padding-top: var(--s-8);
-    font-weight: 600;
+    font-weight: 500;
   }
   .log,
   .lead,
@@ -495,7 +526,7 @@ const jsonLd = {
     gap: var(--s-5);
     margin: 0;
     font: inherit;
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1.4;
   }
   .p-prompt {
@@ -515,8 +546,7 @@ const jsonLd = {
     gap: var(--s-4) var(--s-3);
     line-height: 1.4;
   }
-  .item,
-  .frag {
+  .item {
     grid-column: var(--c) / span 3;
     margin: calc(var(--d, 0) * 1.4em) 0 0;
   }
@@ -548,14 +578,6 @@ const jsonLd = {
   .item dd {
     margin: 0;
   }
-  .frag {
-    grid-column: var(--c) / span 2;
-    font-weight: 400;
-    font-size: 0.7rem;
-    letter-spacing: 0.08em;
-    white-space: nowrap;
-  }
-  .frag-mark,
   .cursor {
     color: var(--accent);
   }
@@ -639,8 +661,7 @@ const jsonLd = {
       gap: var(--s-5);
     }
     .item,
-    .item.right,
-    .frag {
+    .item.right {
       justify-self: stretch;
       text-align: left;
       margin-left: calc((var(--c) - 1) * 4%);
@@ -653,9 +674,6 @@ const jsonLd = {
     .item.right .idx {
       left: 0;
       right: auto;
-    }
-    .frag {
-      white-space: normal;
     }
   }
 
@@ -700,15 +718,11 @@ const jsonLd = {
     .p-prompt {
       grid-column: 3 / -1;
     }
-    .item,
-    .frag {
+    .item {
       grid-column: var(--c2) / span 3;
     }
     .item.wide {
       grid-column: var(--c2) / span 4;
-    }
-    .frag {
-      grid-column: var(--c2) / span 2;
     }
   }
 </style>

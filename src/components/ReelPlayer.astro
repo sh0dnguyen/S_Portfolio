@@ -100,12 +100,21 @@ const { lang } = Astro.props;
   }
   @media (prefers-reduced-motion: no-preference) {
     .reel[open] {
-      animation: reel-in var(--t-mid) var(--ease);
+      animation: reel-in 240ms var(--ease);
+    }
+    .reel[open] .reel-frame {
+      animation: reel-frame-in 280ms var(--ease);
     }
   }
   @keyframes reel-in {
     from {
       opacity: 0;
+    }
+  }
+  @keyframes reel-frame-in {
+    from {
+      opacity: 0;
+      transform: scale(0.985);
     }
   }
 </style>

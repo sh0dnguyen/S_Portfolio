@@ -2,8 +2,7 @@
 /**
  * A barely-there dot-matrix field behind every page (refs: dot-matrix posters, TRACE).
  * Sparse patches of 2 px square dots on an 8 px grid follow a slowly drifting noise field;
- * tone is an ordered dither, so patches thin out at their edges instead of fading. A second,
- * slower field picks a few patches in the accent (the 10 %). Decorative only.
+ * tone is an ordered dither, so patches thin out at their edges instead of fading. Decorative only.
  * Redraws a few percent of cells per tick at ~8 fps, pauses while the tab is hidden, and is a
  * single still frame under reduced motion.
  */
@@ -24,7 +23,6 @@
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const css = getComputedStyle(document.documentElement);
     const INK = css.getPropertyValue('--text').trim() || '#f8f8f8';
-    const ACCENT = css.getPropertyValue('--accent').trim() || '#ff1e00';
 
     const hash = (x: number, y: number) => {
       const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -65,9 +63,8 @@
         // Tone: how far inside a patch this cell is; dots switch on by ordered dither.
         const f = (fbm(c * 0.045 + t * 0.01, r * 0.06 - t * 0.007) - 0.56) / 0.22;
         if (f <= bayer(c, r)) continue;
-        const accent = fbm(c * 0.02 - t * 0.004 + 40, r * 0.03 + 11) > 0.72;
-        ctx.globalAlpha = accent ? 0.22 : 0.09;
-        ctx.fillStyle = accent ? ACCENT : INK;
+        ctx.globalAlpha = 0.06;
+        ctx.fillStyle = INK;
         ctx.fillRect(x, y, d, d);
       }
       ctx.globalAlpha = 1;
