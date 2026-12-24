@@ -28,8 +28,8 @@ const pad = (i: number) => String(i).padStart(2, '0');
 /** Vertical focus of the band crop (hands, eyes, hairline), shared by the ASCII field and the photo. */
 const BAND_Y = 0.67;
 const bandY = `${BAND_Y * 100}%`;
-// A small copy for the ASCII field to sample (~90 cells across): no need for the full photo.
-const sample = await getImage({ src: portrait, width: 480, format: 'webp', quality: 70 });
+// Retina-sharp copy shared by the ASCII field and its luminance-coupled photo reveal.
+const sample = await getImage({ src: portrait, width: 1200, format: 'webp', quality: 82 });
 const words = SITE.name.split(' ');
 
 const jsonLd = {
@@ -222,86 +222,14 @@ const jsonLd = {
       floor: 0.08, // dark sleeves stay empty
       hi: 0.78, // only the highlights (brow, knuckles) in #f8f8f8; the rest #888
       accent: 0.03,
-      radius: 0, // no stir here: on the portrait the spotlight is the only interaction
+      radius: 0,
+      push: 3,
       intro: 700,
+      // Photo reveal coupled directly to each live ASCII cell's luminance & frontier scramble.
+      reveal: { radius: 138, glyphAlpha: 0.62, glyphInside: 0.42 },
     });
     field.ready.then(() => band.classList.add('is-ascii'));
 
-    // Spotlight: on hover the photo shows through a round window around the pointer, and the
-    // ASCII gets the matching hole, so inside you see only the photo. Both masks are one fixed
-    // gradient moved with mask-position / mask-size (no gradient rebuilt per frame). The photo's
-    // mask lives in its own zoomed space, so the pointer is mapped through its scale and origin.
-    const img = band.querySelector<HTMLImageElement>('img');
-    const SPOT = 120; // radius, css px on screen
-    const OPEN = 200; // ms to grow from 0 (and to close)
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    // The window moves square by square, not glued to the cursor (sh0d): the target snaps to a
-    // STEP grid and each hop eases in quickly.
-    const STEP = 40; // css px
-    const FOLLOW = reduce ? 1 : 0.5;
-    const snap = (v: number) => Math.round(v / STEP) * STEP;
-    const spot = { x: 0, y: 0, tx: 0, ty: 0, r: 0, from: 0, to: 0, t0: 0 };
-    let raf = 0;
-    let z = 1, ox = 0, oy = 0; // read once per hover, not per frame
-    const apply = () => {
-      const d = 2 * spot.r;
-      bCanvas.style.setProperty('--cs', `${d}px`);
-      bCanvas.style.setProperty('--cx', `${spot.x - spot.r}px`);
-      bCanvas.style.setProperty('--cy', `${spot.y - spot.r}px`);
-      if (!img) return;
-      const lx = ox + (spot.x - ox) / z, ly = oy + (spot.y - oy) / z, lr = spot.r / z;
-      img.style.setProperty('--ps', `${2 * lr}px`);
-      img.style.setProperty('--px', `${lx - lr}px`);
-      img.style.setProperty('--py', `${ly - lr}px`);
-    };
-    const tick = (now: number) => {
-      raf = 0;
-      spot.x += (spot.tx - spot.x) * FOLLOW;
-      spot.y += (spot.ty - spot.y) * FOLLOW;
-      const k = reduce ? 1 : Math.min(1, (now - spot.t0) / OPEN);
-      spot.r = spot.from + (spot.to - spot.from) * (1 - (1 - k) * (1 - k)); // ease-out
-      apply();
-      if (k < 1 || Math.abs(spot.tx - spot.x) + Math.abs(spot.ty - spot.y) > 0.3) raf = requestAnimationFrame(tick);
-    };
-    const kick = () => {
-      if (!raf) raf = requestAnimationFrame(tick);
-    };
-    const size = (to: number) => {
-      spot.from = spot.r;
-      spot.to = to;
-      spot.t0 = performance.now();
-      kick();
-    };
-    const local = (e: PointerEvent) => {
-      const b = band.getBoundingClientRect();
-      spot.tx = snap(e.clientX - b.left);
-      spot.ty = snap(e.clientY - b.top);
-    };
-    band.addEventListener('pointerenter', (e) => {
-      if (e.pointerType !== 'mouse') return;
-      z = Number(getComputedStyle(band).getPropertyValue('--zoom')) || 1;
-      ox = 0.5 * band.clientWidth;
-      oy = 0.72 * band.clientHeight;
-      local(e);
-      if (spot.r < 1) {
-        // Open where the pointer came in.
-        spot.x = spot.tx;
-        spot.y = spot.ty;
-      }
-      // is-spot stays on once set: a closed window (size 0) hides the photo and leaves the ASCII
-      // whole, and never dropping the class means no opacity transition can flash the photo.
-      band.classList.add('is-spot');
-      size(SPOT);
-    });
-    band.addEventListener('pointermove', (e) => {
-      if (e.pointerType !== 'mouse') return;
-      local(e);
-      kick();
-    });
-    band.addEventListener('pointerleave', (e) => {
-      if (e.pointerType !== 'mouse') return;
-      size(0);
-    });
     // Touch devices (including Safari/Firefox without view() timelines): tap toggles the photo.
     band.addEventListener('click', (e) => {
       if (matchMedia('(hover: hover)').matches && e.detail > 0) return;
@@ -394,6 +322,7 @@ const jsonLd = {
       linear-gradient(var(--text), var(--text)) center / 100% 1px no-repeat,
       linear-gradient(var(--text), var(--text)) center / 1px 100% no-repeat;
     opacity: 0.7;
+    transition: opacity var(--t-mid) var(--ease);
   }
   .tick.tl { left: 0; top: 0; }
   .tick.tr { left: 100%; top: 0; }
@@ -406,13 +335,13 @@ const jsonLd = {
     width: 100%;
     height: 100%;
   }
-  /* Dimmed glyphs (like the old dither at 0.55): a quiet texture, not a bright patch. */
+  /* Canvas owns both the dimmed ASCII glyphs (0.62) and the luminance-coupled photo reveal. */
   .band .ascii {
     opacity: 0;
     transition: opacity var(--t-slow) var(--ease);
   }
   .band.is-ascii .ascii {
-    opacity: 0.62;
+    opacity: 1;
   }
   .band :global(img) {
     object-fit: cover; /* never stretched */
@@ -423,42 +352,12 @@ const jsonLd = {
     transition: opacity var(--t-slow) var(--ease);
   }
   @media (hover: hover) {
-    /* Without JS the whole photo shows on hover. With the ASCII field it shows only through a
-       soft spotlight around the pointer (--sx / --sy / --sr, set by the script). */
+    /* Without JS the whole photo shows on hover; with JS the ASCII canvas drives the reveal. */
     .band:not(.is-ascii):hover :global(img) {
       opacity: 1;
     }
-    /* The window: one fixed circle (feather = the outer 18 % of the radius) moved and sized by
-       the script. The photo sits in the glyphs' value range (0.85, a touch less contrast), so it
-       reads as a window into the photo, not a glare. */
-    .band.is-spot :global(img) {
-      opacity: 0.85;
-      transition: none;
-      filter: grayscale(1) contrast(0.92) brightness(0.9);
-      -webkit-mask-image: radial-gradient(circle closest-side, #000 82%, transparent 100%);
-      -webkit-mask-repeat: no-repeat;
-      -webkit-mask-size: var(--ps, 0px) var(--ps, 0px);
-      -webkit-mask-position: var(--px, 0px) var(--py, 0px);
-      mask-image: radial-gradient(circle closest-side, #000 82%, transparent 100%);
-      mask-repeat: no-repeat;
-      mask-size: var(--ps, 0px) var(--ps, 0px);
-      mask-position: var(--px, 0px) var(--py, 0px);
-    }
-    /* The ASCII over the window: the same circle subtracted at 35 %, so inside it the glyphs stay
-       at 65 % of their strength over the photo (sh0d: "cho ascii trong vòng tròn 65%"),
-       crossfading to full outside with the same feather. */
-    .band.is-spot .ascii {
-      z-index: 1;
-      -webkit-mask-image: linear-gradient(#000, #000), radial-gradient(circle closest-side, rgb(0 0 0 / 0.35) 82%, transparent 100%);
-      -webkit-mask-repeat: no-repeat;
-      -webkit-mask-size: 100% 100%, var(--cs, 0px) var(--cs, 0px);
-      -webkit-mask-position: 0 0, var(--cx, 0px) var(--cy, 0px);
-      -webkit-mask-composite: xor;
-      mask-image: linear-gradient(#000, #000), radial-gradient(circle closest-side, rgb(0 0 0 / 0.35) 82%, transparent 100%);
-      mask-repeat: no-repeat;
-      mask-size: 100% 100%, var(--cs, 0px) var(--cs, 0px);
-      mask-position: 0 0, var(--cx, 0px) var(--cy, 0px);
-      mask-composite: exclude;
+    .band:hover .tick {
+      opacity: 1;
     }
   }
   .band.is-touch-photo :global(img) {

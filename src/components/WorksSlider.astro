@@ -3,7 +3,6 @@ import { getImage } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
 import { localePath, t, type Lang } from '../i18n/t';
 import type { Work } from '../lib/works';
-import WorksTimeline from './WorksTimeline.astro';
 import { COVER_SMALL, STILL_SMALL, type SliderArt, type SliderItem, type SliderStill } from '../lib/slider';
 
 interface Props {
@@ -121,12 +120,6 @@ const pad = (n: number) => String(n).padStart(2, '0');
         </div>
 
         <p class="sr-only" aria-live="polite" aria-atomic="true" data-slider-live></p>
-
-        {/* Every work as a thin line, the open one red. The link list above stays the keyboard
-            and screen-reader path. */}
-        <div class="track" aria-hidden="true">
-          <WorksTimeline lang={lang} works={works} current={0} />
-        </div>
 
         <div class="caption" aria-hidden="true" data-caption>
           <span class="caption-title" data-caption-title>
@@ -347,7 +340,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
   }
   .caption {
     left: var(--edge);
-    bottom: calc(var(--edge) + 76px);
+    bottom: calc(var(--edge) + 40px);
     row-gap: 2px;
     max-width: min(58vw, 860px);
     cursor: pointer;
@@ -475,49 +468,26 @@ const pad = (n: number) => String(n).padStart(2, '0');
     }
   }
 
-  .track {
-    position: absolute;
-    display: none;
-    left: var(--edge);
-    right: var(--edge);
-    bottom: calc(var(--edge) + 34px);
-    transition: opacity var(--t-mid) var(--ease);
-  }
-  .slider:global(.is-gl) .track {
-    display: block;
-  }
-  /* The timeline belongs to Focus; Gallery keeps only its own label. */
-  .slider[data-view='gallery'] .track {
-    opacity: 0;
-    pointer-events: none;
-  }
-
   @media (max-width: 639px) {
     .hint,
     .counter {
       display: none;
     }
-    .track {
-      bottom: calc(var(--edge) + 54px);
-    }
     .caption {
-      bottom: calc(var(--edge) + 92px);
+      bottom: calc(var(--edge) + 64px);
       max-width: calc(100vw - 2 * var(--edge));
     }
     .caption-title {
       font-size: clamp(1.375rem, 6.2vw, 1.75rem);
     }
     .controls {
-      bottom: calc(var(--edge) + 28px);
+      bottom: calc(var(--edge) + 26px);
     }
   }
-  /* Smallest phones: the status line wraps, so the timeline sits a line higher. */
+  /* Smallest phones: the status line wraps, so the caption sits a line higher. */
   @media (max-width: 359px) {
-    .track {
-      bottom: calc(var(--edge) + 70px);
-    }
     .caption {
-      bottom: calc(var(--edge) + 108px);
+      bottom: calc(var(--edge) + 80px);
     }
   }
 </style>

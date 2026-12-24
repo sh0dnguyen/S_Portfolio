@@ -210,16 +210,14 @@ const num = (i: number) => String(i + 1).padStart(2, '0');
     letter-spacing: 0.01em;
     line-height: 1.2;
     margin-bottom: 2px;
-    transition:
-      color var(--t-fast) var(--ease),
-      transform var(--t-mid) var(--ease);
+    transition: color var(--t-fast) var(--ease);
   }
   .entry-meta {
     font-weight: 400;
     color: var(--muted);
     transition: color var(--t-fast) var(--ease);
   }
-  /* Hover / focus: cell lifts subtly, number turns red, title nudges right, siblings dim. */
+  /* Hover / focus: cell lifts subtly, number turns red, title leans italic in place, siblings dim. */
   .index > li:has(a:focus-visible),
   .index > li:has(a:global(.is-linked)) {
     background: var(--raised);
@@ -228,9 +226,8 @@ const num = (i: number) => String(i + 1).padStart(2, '0');
   .index a:global(.is-linked) .idx {
     color: var(--accent);
   }
-  .index a:focus-visible .entry-title,
-  .index a:global(.is-linked) .entry-title {
-    transform: translateX(4px);
+  .index a:global(.is-linked) :global(.sc-ch) {
+    transform: skewX(-4deg);
   }
   .index:has(a:focus-visible) > li:not(:has(a:focus-visible)) {
     opacity: 0.45;
@@ -244,9 +241,6 @@ const num = (i: number) => String(i + 1).padStart(2, '0');
     }
     .index a:hover .idx {
       color: var(--accent);
-    }
-    .index a:hover .entry-title {
-      transform: translateX(4px);
     }
     .index a:hover .entry-meta {
       color: var(--text);
@@ -269,6 +263,7 @@ const num = (i: number) => String(i + 1).padStart(2, '0');
     letter-spacing: var(--tracking-display);
     line-height: 1.15;
     text-transform: uppercase;
+    transform-origin: 0 100%;
     transition: transform var(--t-mid) var(--ease);
   }
   .tile-meta {
@@ -344,7 +339,7 @@ const num = (i: number) => String(i + 1).padStart(2, '0');
       transform: translate(0, 0);
     }
     .tile:is(:hover, :global(.is-on)) .tile-title {
-      transform: translateX(4px);
+      transform: skewX(-4deg);
     }
     .tile:is(:hover, :global(.is-on)) .tile-year {
       color: var(--accent);
