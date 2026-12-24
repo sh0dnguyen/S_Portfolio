@@ -1,0 +1,41 @@
+---
+/**
+ * Desktop VFX Camera Reticle & Drag Telemetry overlay (Two.js Canvas2D).
+ * Lazy-loaded on idle only for fine-pointer devices without reduced motion so it has zero
+ * first-paint cost and stays out of the way on touch screens.
+ */
+---
+
+<div class="vfx-reticle" aria-hidden="true" data-vfx-reticle></div>
+
+<script>
+  const host = document.querySelector<HTMLElement>('[data-vfx-reticle]');
+  const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (host && fine && !reduce) {
+    const start = () => {
+      import('../scripts/reticle')
+        .then(({ mountReticle }) => mountReticle(host))
+        .catch(() => {});
+    };
+    const go = () => ('requestIdleCallback' in window ? requestIdleCallback(start, { timeout: 1200 }) : setTimeout(start, 300));
+    if (document.readyState === 'complete') go();
+    else addEventListener('load', go, { once: true });
+  }
+</script>
+
+<style>
+  .vfx-reticle {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  @media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+    .vfx-reticle {
+      display: none;
+    }
+  }
+</style>

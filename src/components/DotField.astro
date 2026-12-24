@@ -1,95 +1,24 @@
 ---
 /**
- * A barely-there dot-matrix field behind every page (refs: dot-matrix posters, TRACE).
- * Sparse patches of 2 px square dots on an 8 px grid follow a slowly drifting noise field;
- * tone is an ordered dither, so patches thin out at their edges instead of fading. Decorative only.
- * Redraws a few percent of cells per tick at ~8 fps, pauses while the tab is hidden, and is a
- * single still frame under reduced motion.
+ * Barely-there dot-matrix & interactive VFX camera-tracker backdrop behind every page
+ * (powered by p5.js Instance Mode, lazy-loaded after first paint so it never competes with LCP).
  */
 ---
 
-<canvas class="dot-field" aria-hidden="true" data-dot-field></canvas>
+<div class="dot-field" aria-hidden="true" data-dot-field></div>
 
 <script>
-  const canvas = document.querySelector<HTMLCanvasElement>('[data-dot-field]');
-  const start = () => {
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const PITCH = 8; // css px
-    const DOT = 2; // css px
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    const css = getComputedStyle(document.documentElement);
-    const INK = css.getPropertyValue('--text').trim() || '#f8f8f8';
-
-    const hash = (x: number, y: number) => {
-      const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-      return s - Math.floor(s);
+  const host = document.querySelector<HTMLElement>('[data-dot-field]');
+  if (host) {
+    const start = () => {
+      import('../scripts/tracker-field')
+        .then(({ mountTrackerField }) => mountTrackerField(host))
+        .catch(() => {});
     };
-    const noise = (x: number, y: number) => {
-      const ix = Math.floor(x), iy = Math.floor(y);
-      const fx = x - ix, fy = y - iy;
-      const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
-      const a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
-      return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
-    };
-    const fbm = (x: number, y: number) => 0.57 * noise(x, y) + 0.29 * noise(x * 2.1 + 7, y * 2.1 + 3) + 0.14 * noise(x * 4.3 + 1, y * 4.3 + 9);
-    // 4 x 4 Bayer threshold in [0, 1)
-    const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-    const bayer = (c: number, r: number) => BAYER[(r & 3) * 4 + (c & 3)]! / 16;
-
-    let cols = 0, rows = 0;
-    const p = PITCH * dpr, d = Math.max(1, Math.round(DOT * dpr));
-    const resize = () => {
-      canvas.width = Math.round(innerWidth * dpr);
-      canvas.height = Math.round(innerHeight * dpr);
-      cols = Math.ceil(innerWidth / PITCH);
-      rows = Math.ceil(innerHeight / PITCH);
-      draw(performance.now(), true);
-    };
-
-    const draw = (now: number, all = false) => {
-      const t = now / 1000;
-      if (all) ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const n = cols * rows;
-      const count = all ? n : Math.ceil(n * 0.05);
-      for (let k = 0; k < count; k++) {
-        const i = all ? k : (Math.random() * n) | 0;
-        const c = i % cols, r = (i / cols) | 0;
-        const x = Math.round(c * p), y = Math.round(r * p);
-        if (!all) ctx.clearRect(x, y, d, d);
-        // Tone: how far inside a patch this cell is; dots switch on by ordered dither.
-        const f = (fbm(c * 0.045 + t * 0.01, r * 0.06 - t * 0.007) - 0.56) / 0.22;
-        if (f <= bayer(c, r)) continue;
-        ctx.globalAlpha = 0.06;
-        ctx.fillStyle = INK;
-        ctx.fillRect(x, y, d, d);
-      }
-      ctx.globalAlpha = 1;
-    };
-
-    resize();
-    addEventListener('resize', resize);
-    if (reduce) return;
-
-    let timer = 0;
-    const tick = () => {
-      draw(performance.now());
-      timer = window.setTimeout(tick, 125);
-    };
-    const run = () => {
-      clearTimeout(timer);
-      if (!document.hidden) timer = window.setTimeout(tick, 125);
-    };
-    document.addEventListener('visibilitychange', run);
-    run();
-  };
-  // After first paint, so it never competes with the page itself.
-  const go = () => ('requestIdleCallback' in window ? requestIdleCallback(start) : setTimeout(start, 200));
-  if (document.readyState === 'complete') go();
-  else addEventListener('load', go, { once: true });
+    const go = () => ('requestIdleCallback' in window ? requestIdleCallback(start, { timeout: 1400 }) : setTimeout(start, 250));
+    if (document.readyState === 'complete') go();
+    else addEventListener('load', go, { once: true });
+  }
 </script>
 
 <style>
@@ -100,5 +29,6 @@
     height: 100vh;
     z-index: -1;
     pointer-events: none;
+    overflow: hidden;
   }
 </style>

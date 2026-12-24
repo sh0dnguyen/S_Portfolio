@@ -50,6 +50,18 @@ export interface AsciiOptions {
   push?: number;
   /** Scramble-in on mount, ms (0 = none). */
   intro?: number;
+  /**
+   * Luminance-coupled photo reveal inside the ASCII canvas itself: as the pointer glides over
+   * the field, bright/dense ASCII cells decode smoothly into the crisp underlying photo while
+   * frontier glyphs softly stir & scramble, leaving a silky fading wake.
+   */
+  reveal?: {
+    radius: number;
+    /** Base resting opacity of ASCII glyphs (0..1) when canvas CSS opacity is 1. */
+    glyphAlpha?: number;
+    /** Residual glyph multiplier (0..1) inside the fully revealed core. */
+    glyphInside?: number;
+  };
 }
 
 export interface Ascii {
@@ -191,6 +203,11 @@ export function mountAscii(canvas: HTMLCanvasElement, opts: AsciiOptions): Ascii
   const strayShare = reduce ? 0 : (opts.strays ?? 0.03);
   const R = reduce ? 0 : (opts.radius ?? 0);
   const PUSH = opts.push ?? 6;
+  const revealCfg = reduce ? undefined : opts.reveal;
+  const revealR = revealCfg?.radius ?? 0;
+  const glyphAlpha = revealCfg?.glyphAlpha ?? 1;
+  const glyphInside = revealCfg?.glyphInside ?? 0.36;
+  const interactive = R > 0 || revealR > 0;
   // Tone 3: the faint strays, #888 at 45 %.
   const COLOURS = [MID, cssVar('--text', '#f8f8f8'), cssVar('--accent', '#ff1e00'), 'rgba(136, 136, 136, 0.45)'];
 
@@ -205,6 +222,8 @@ export function mountAscii(canvas: HTMLCanvasElement, opts: AsciiOptions): Ascii
   let base = new Int8Array(0); // ramp index per cell, 0 = empty
   let cur = new Int8Array(0); // glyph shown now
   let tone = new Uint8Array(0); // colour index
+  let cellLum = new Float32Array(0); // normalised cell luminance (for luminance-coupled reveal)
+  let rev = new Float32Array(0); // per-cell photo reveal strength 0..1
   let until = new Float32Array(0); // scramble end time (ms), 0 = settled
   let swapAt = new Float32Array(0);
   let spread = new Uint8Array(0); // how far from its own density a scramble may wander
@@ -213,9 +232,11 @@ export function mountAscii(canvas: HTMLCanvasElement, opts: AsciiOptions): Ascii
   let halo: number[] = []; // empty cells next to the shape, where strays may flicker
   let scrambling = new Set<number>();
   let moving = new Set<number>();
+  let revealing = new Set<number>();
   let dirty = new Set<number>();
   let prevBox: [number, number, number, number] | null = null;
   let atlas: HTMLCanvasElement | null = null;
+  let photoBuf: HTMLCanvasElement | null = null;
   let sw = 0, sh = 0; // atlas slot, device px
   let colX = new Int32Array(0), rowY = new Int32Array(0);
 
@@ -224,7 +245,7 @@ export function mountAscii(canvas: HTMLCanvasElement, opts: AsciiOptions): Ascii
   let introStart = -1, introMs = reduce ? 0 : (opts.intro ?? 0);
   let dissolving: { start: number; ms: number; done: () => void } | null = null;
 
-  const pointer = { x: -1e4, y: -1e4, vx: 0, vy: 0, speed: 0, t: 0, inside: false };
+  const pointer = { x: -1e4, y: -1e4, rx: -1e4, ry: -1e4, vx: 0, vy: 0, speed: 0, energy: 0, t: 0, inside: false };
 
   /* -- build --------------------------------------------------------------------------- */
 
@@ -315,6 +336,26 @@ export function mountAscii(canvas: HTMLCanvasElement, opts: AsciiOptions): Ascii
         }
     }
     for (let i = 0; i < n; i++) lum[i] = Math.pow(lum[i]!, gamma);
+    cellLum = lum;
+    rev = new Float32Array(n);
+    revealing = new Set();
+
+    // Full-resolution monochrome photo buffer aligned pixel-for-pixel with the ASCII grid.
+    if (revealR > 0) {
+      photoBuf = document.createElement('canvas');
+      photoBuf.width = canvas.width;
+      photoBuf.height = canvas.height;
+      const pctx = photoBuf.getContext('2d');
+      if (pctx) {
+        pctx.save();
+        pctx.scale(dpr, dpr);
+        pctx.filter = 'grayscale(1) contrast(0.98) brightness(0.94)';
+        opts.source.paint(pctx, W, H, canvas);
+        pctx.restore();
+      }
+    } else {
+      photoBuf = null;
+    }
 
     base = new Int8Array(n);
     tone = new Uint8Array(n);
@@ -362,9 +403,23 @@ export function mountAscii(canvas: HTMLCanvasElement, opts: AsciiOptions): Ascii
   /* -- draw ---------------------------------------------------------------------------- */
 
   const blit = (i: number, g: number, dx = 0, dy = 0) => {
-    if (g <= 0 || !atlas || !ctx) return;
+    if (!ctx) return;
+    const rv = revealR > 0 ? rev[i]! : 0;
     const q = i % cols, r = (i / cols) | 0;
-    ctx.drawImage(atlas, g * sw, tone[i]! * sh, sw, sh, colX[q]! + Math.round(dx * dpr), rowY[r]! + Math.round(dy * dpr), sw, sh);
+    if (rv > 0.005 && photoBuf) {
+      const px0 = colX[q]!, py0 = rowY[r]!;
+      const pw = colX[q + 1]! - px0, ph = rowY[r + 1]! - py0;
+      ctx.globalAlpha = rv * 0.94;
+      ctx.drawImage(photoBuf, px0, py0, pw, ph, px0, py0, pw, ph);
+    }
+    if (g > 0 && atlas) {
+      const a = glyphAlpha * (1 - rv * (1 - glyphInside));
+      if (a > 0.01) {
+        ctx.globalAlpha = a;
+        ctx.drawImage(atlas, g * sw, tone[i]! * sh, sw, sh, colX[q]! + Math.round(dx * dpr), rowY[r]! + Math.round(dy * dpr), sw, sh);
+      }
+    }
+    ctx.globalAlpha = 1;
   };
   const clearCell = (i: number) => {
     const q = i % cols, r = (i / cols) | 0;
@@ -435,6 +490,81 @@ export function mountAscii(canvas: HTMLCanvasElement, opts: AsciiOptions): Ascii
     k = Math.floor(strays) + (Math.random() < strays % 1 ? 1 : 0);
     while (k-- > 0 && halo.length) scramble(halo[(Math.random() * halo.length) | 0]!, now, LIFE * (0.5 + 0.8 * Math.random()), 1);
 
+    // Luminance-coupled ASCII-to-photo reveal: bright/dense ASCII cells resolve first along the
+    // portrait's actual anatomy, stirring and scrambling frontier glyphs into a silky fading wake.
+    if (revealR > 0) {
+      const f60 = Math.min(3, dt / 16.67);
+      const targetEnergy = pointer.inside ? 1 : 0;
+      pointer.energy += (targetEnergy - pointer.energy) * Math.min(1, (pointer.inside ? 0.16 : 0.09) * f60);
+      if (pointer.energy < 0.004) pointer.energy = 0;
+
+      if (pointer.inside) {
+        if (pointer.rx < -1000) {
+          pointer.rx = pointer.x;
+          pointer.ry = pointer.y;
+        } else {
+          pointer.rx += (pointer.x - pointer.rx) * Math.min(1, 0.2 * f60);
+          pointer.ry += (pointer.y - pointer.ry) * Math.min(1, 0.2 * f60);
+        }
+      }
+
+      const touchSet = new Set<number>(revealing);
+      if (pointer.energy > 0.004) {
+        const reach = revealR * 1.32;
+        const q0 = Math.max(0, Math.floor((pointer.rx - x0 - reach) / cw));
+        const q1 = Math.min(cols - 1, Math.floor((pointer.rx - x0 + reach) / cw));
+        const r0 = Math.max(0, Math.floor((pointer.ry - y0 - reach) / ch));
+        const r1 = Math.min(rows - 1, Math.floor((pointer.ry - y0 + reach) / ch));
+        for (let r = r0; r <= r1; r++)
+          for (let q = q0; q <= q1; q++) touchSet.add(r * cols + q);
+      }
+
+      const sp = Math.min(1, pointer.speed / 1.4);
+      for (const i of touchSet) {
+        const q = i % cols, r = (i / cols) | 0;
+        const cx = x0 + (q + 0.5) * cw, cy = y0 + (r + 0.5) * ch;
+        let target = 0;
+        if (pointer.energy > 0.004) {
+          const dx = cx - pointer.rx, dy = cy - pointer.ry;
+          const d = Math.hypot(dx, dy);
+          const l = cellLum[i]!;
+          // Only portrait cells (not empty dark ground) catch the reveal, shaped by real luminance.
+          if (l > floor * 0.65 || base[i]! > 0) {
+            const wave = Math.sin(cx * 0.022 + now * 0.0011) * 9 + Math.cos(cy * 0.025 - now * 0.0008) * 9;
+            const effR = revealR * (0.58 + 0.62 * l) + wave;
+            if (d < effR) {
+              const u = 1 - d / Math.max(24, effR);
+              target = u * u * (3 - 2 * u) * pointer.energy;
+            }
+          }
+        }
+        const prev = rev[i]!;
+        const rate = target > prev ? 0.2 : 0.075;
+        let next = prev + (target - prev) * Math.min(1, rate * f60);
+        if (next < 0.004 && target === 0) next = 0;
+        rev[i] = next;
+
+        if (next > 0) {
+          revealing.add(i);
+          // Frontier interaction: cells actively decoding or re-encoding gently scramble & breathe.
+          const delta = Math.abs(target - prev);
+          if (base[i]! > 0 && next > 0.06 && next < 0.82 && (delta > 0.025 || sp > 0.06)) {
+            if (Math.random() < (0.04 + 0.08 * sp) * f60) scramble(i, now, 220 + 200 * Math.random(), 2);
+            if (sp > 0.06) {
+              const dx = cx - pointer.rx, dy = cy - pointer.ry;
+              const d = Math.hypot(dx, dy) || 1;
+              const wf = (1 - next) * sp * 0.22 * f60;
+              vx[i] = vx[i]! + (pointer.vx * 0.45 + (dx / d) * 0.25) * wf;
+              vy[i] = vy[i]! + (pointer.vy * 0.45 + (dy / d) * 0.25) * wf;
+              moving.add(i);
+            }
+          }
+        } else {
+          revealing.delete(i);
+        }
+      }
+    }
+
     // Pointer stir.
     if (R > 0 && pointer.inside) {
       const sp = Math.min(1, pointer.speed / 1.2); // only a moving pointer stirs
@@ -491,17 +621,22 @@ export function mountAscii(canvas: HTMLCanvasElement, opts: AsciiOptions): Ascii
     }
   };
 
-  /** Redraw only what changed: the stirred box (with its margin) and single shimmer cells. */
+  /** Redraw only what changed: the stirred/revealed box (with its margin) and single shimmer cells. */
   const drawDirty = () => {
     if (!ctx) return;
     let box: [number, number, number, number] | null = null;
-    if (moving.size) {
+    if (moving.size || revealing.size) {
       let a = cols, b = rows, c = -1, d = -1;
       for (const i of moving) {
         const q = i % cols, r = (i / cols) | 0;
         if (q < a) a = q; if (q > c) c = q; if (r < b) b = r; if (r > d) d = r;
       }
-      const mq = Math.ceil(PUSH / cw) + 1, mr = Math.ceil(PUSH / ch) + 1;
+      for (const i of revealing) {
+        const q = i % cols, r = (i / cols) | 0;
+        if (q < a) a = q; if (q > c) c = q; if (r < b) b = r; if (r > d) d = r;
+      }
+      const mq = moving.size ? Math.ceil(PUSH / cw) + 1 : 0;
+      const mr = moving.size ? Math.ceil(PUSH / ch) + 1 : 0;
       box = [Math.max(0, a - mq), Math.max(0, b - mr), Math.min(cols - 1, c + mq), Math.min(rows - 1, d + mr)];
     }
     const u = box && prevBox
@@ -544,9 +679,8 @@ export function mountAscii(canvas: HTMLCanvasElement, opts: AsciiOptions): Ascii
     } else if (introStart !== -2 && introMs > 0) {
       drawAll(now);
     } else {
-      // At rest (no pointer, nothing settling) step at ~24 fps; while stirred, at up to ~60 fps
-      // (no need to follow a 120 Hz display for a soft drift).
-      const busy = moving.size > 0 || (pointer.inside && pointer.speed > 0.02);
+      // At rest (no pointer, nothing settling) step at ~24 fps; while stirred or revealing, up to ~60 fps.
+      const busy = moving.size > 0 || revealing.size > 0 || pointer.energy > 0.004 || (pointer.inside && pointer.speed > 0.02);
       if (now - lastTick >= (busy ? BUSY_MS : IDLE_MS)) {
         step(now, Math.min(120, now - (lastTick || now)));
         lastTick = now;
@@ -569,9 +703,11 @@ export function mountAscii(canvas: HTMLCanvasElement, opts: AsciiOptions): Ascii
   /* -- events -------------------------------------------------------------------------- */
 
   const onMove = (e: PointerEvent) => {
+    if (revealR > 0 && e.pointerType !== 'mouse') return;
     const b = canvas.getBoundingClientRect();
     const x = e.clientX - b.left, y = e.clientY - b.top;
-    const inside = x > -R && y > -R && x < b.width + R && y < b.height + R;
+    const pad = revealR > 0 ? 0 : R;
+    const inside = x >= -pad && y >= -pad && x <= b.width + pad && y <= b.height + pad;
     if (inside && pointer.inside && e.type === 'pointermove') {
       const dt = Math.max(8, e.timeStamp - pointer.t);
       // Smoothed velocity in px per 60 Hz frame, capped so a flick stays a stir.
@@ -580,10 +716,14 @@ export function mountAscii(canvas: HTMLCanvasElement, opts: AsciiOptions): Ascii
       pointer.vy = pointer.vy * 0.5 + Math.max(-12, Math.min(12, (y - pointer.y) * k)) * 0.5;
       pointer.speed = Math.hypot(pointer.vx, pointer.vy) / 4;
     }
+    if (!inside && pointer.inside) pointer.rx = pointer.rx;
     pointer.x = x; pointer.y = y; pointer.t = e.timeStamp; pointer.inside = inside;
-    if (inside) kick();
+    if (inside || revealing.size > 0) kick();
   };
-  const onLeave = () => (pointer.inside = false);
+  const onLeave = () => {
+    pointer.inside = false;
+    if (revealing.size > 0) kick();
+  };
   const onVis = () => (document.hidden ? undefined : kick());
 
   const io = new IntersectionObserver(([e]) => {
@@ -622,7 +762,7 @@ export function mountAscii(canvas: HTMLCanvasElement, opts: AsciiOptions): Ascii
     io.observe(canvas);
     ro.observe(canvas);
     document.addEventListener('visibilitychange', onVis);
-    if (R > 0) {
+    if (interactive) {
       addEventListener('pointermove', onMove, { passive: true });
       addEventListener('pointerdown', onMove, { passive: true });
       document.documentElement.addEventListener('pointerleave', onLeave);

@@ -55,7 +55,7 @@ const fragment = /* glsl */ `
   uniform float uCell;       // dot-matrix pitch, px (pixel blocks are 2 x 2 dots)
   uniform float uScale;      // card size vs the focus card: keeps the edge warp light on small cards
   uniform float uAlpha;      // card fade (repeats fade through the focus <-> gallery morph)
-  uniform float uTrans;      // 0..1, STIIL telescoping square dissolve during focus/view transitions
+  uniform float uTrans;      // 0..1, subtle optical settle during focus <-> gallery morphs or load-in
   uniform vec2 uDir;         // unit direction the motion comes from (+x = the strip moving left)
   uniform float uPad;        // > 0 on gallery cards: thin + marks centred on the four corners
   varying vec2 vUv;
@@ -66,11 +66,11 @@ const fragment = /* glsl */ `
   const vec3 C_HI = vec3(0.973);   // #F8F8F8
   const vec3 ACCENT = vec3(1.0, 0.118, 0.0); // #FF1E00
 
-  vec2 coverUv(vec2 uv, vec2 plane, vec2 image) {
+  vec2 coverUv(vec2 uv, vec2 plane, vec2 image, float zoom) {
     vec2 ratio = vec2(
       min((plane.x / plane.y) / (image.x / image.y), 1.0),
       min((plane.y / plane.x) / (image.y / image.x), 1.0)
-    );
+    ) / zoom;
     return uv * ratio + (1.0 - ratio) * uFocus;
   }
 
@@ -98,15 +98,15 @@ const fragment = /* glsl */ `
   float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
   float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
 
-  vec3 sampleSrc(vec2 uv) {
-    vec3 c = texture2D(tMap, coverUv(uv, uPlane, uImage)).rgb;
-    if (uVideoMix > 0.001) c = mix(c, texture2D(tVideo, coverUv(uv, uPlane, uVideo)).rgb, uVideoMix);
+  vec3 sampleSrc(vec2 uv, float zoom) {
+    vec3 c = texture2D(tMap, coverUv(uv, uPlane, uImage, zoom)).rgb;
+    if (uVideoMix > 0.001) c = mix(c, texture2D(tVideo, coverUv(uv, uPlane, uVideo, zoom)).rgb, uVideoMix);
     return c;
   }
   float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
   // Closed slice: a dim 3 px Bayer stipple of the cover, drifting calmly along a 2D flow field.
-  vec3 closedLook(vec2 px) {
+  vec3 closedLook(vec2 px, float zoom) {
     vec2 dc = floor(px / 3.0);
     vec2 dUv = (dc + 0.5) * 3.0 / uPlane;
     vec2 flow = vec2(
@@ -114,7 +114,7 @@ const fragment = /* glsl */ `
       noise(vec2(dUv.y * 4.8 - uTime * 0.08, dUv.x * 2.4)) - 0.5
     );
     dUv += 0.032 * flow;
-    vec3 sc = sampleSrc(dUv);
+    vec3 sc = sampleSrc(dUv, zoom);
     float lum = luma(sc);
     vec2 g = fract(px / 3.0) * 3.0;
     float inDot = step(g.x, 1.0) * step(g.y, 1.0);
@@ -124,66 +124,29 @@ const fragment = /* glsl */ `
     return col;
   }
 
-  // STIIL-inspired telescoping square dissolve (ref: Drifter Glitch + Cutout Fusion):
-  // nested concentric square frames sample the image along a 2D flow offset and shrink into
-  // the crisp final frame as strength falls to 0. Skipped completely at rest.
-  vec3 stiilTransition(vec2 uv, vec2 px, vec3 baseColor, float strength) {
-    float cell = mix(10.0, 26.0, strength) * max(0.65, uScale);
-    vec2 cid = floor(px / cell);
-    vec2 f = fract(px / cell) * 2.0 - 1.0; // -1..1 inside each square tile
-    float seed = hash(cid + 13.7);
-    // Slight per-tile seeded offset + subtle flow drift (STIIL Color Offset).
-    vec2 flow = vec2(
-      noise(cid * 0.22 + vec2(0.0, uTime * 0.18)) - 0.5,
-      noise(cid * 0.22 + vec2(7.3, -uTime * 0.14)) - 0.5
-    );
-    // 3 concentric telescoping square shells (outer -> mid -> inner core).
-    float ring = max(abs(f.x), abs(f.y));
-    float stepIdx = floor(ring * 3.0); // 0 = core, 1 = mid, 2 = outer
-    vec2 sampleOff = flow * (0.016 + 0.022 * stepIdx) * strength + (seed - 0.5) * 0.008 * strength;
-    vec2 tileUv = clamp((cid + 0.5) * cell / uPlane + sampleOff, 0.0, 1.0);
-    vec3 tc = sampleSrc(tileUv);
-    // Subtle risograph/posterized tonal quantization (Cutout Fusion feel).
-    vec3 poster = floor(tc * 6.0 + 0.5) / 6.0;
-    tc = mix(tc, poster, 0.32 * strength);
-    // Crisp dark hairline separating concentric telescoping square shells.
-    float shellEdge = smoothstep(0.04, 0.14, abs(fract(ring * 3.0) - 0.5) * 2.0);
-    tc = mix(C_BG, tc, mix(1.0, 0.38 + 0.62 * shellEdge, strength * 0.85));
-    // Sparse accent glint on < 2.5 % of high-contrast tile borders.
-    float hiBorder = step(0.84, ring) * step(0.45, luma(tc)) * step(0.976, hash(cid + floor(uTime * 2.0) * 0.11));
-    tc = mix(tc, ACCENT * 0.85, hiBorder * strength);
-    // Ordered Bayer gate so tiles crystallize organically across the card instead of popping uniformly.
-    float gate = smoothstep(0.0, 1.0, clamp((strength * 1.35 - bayer4(cid) * 0.72), 0.0, 1.0));
-    return mix(baseColor, tc, gate * 0.82);
-  }
-
-  // Open work: the clean image, which breaks down only with motion:
+  // Open work: the clean image, which breaks down only on fast motion:
   // clean -> pixel blocks -> a dithered dot matrix on near-black (refs: dot-matrix posters,
   // 1-bit dithered renders). Fronts come from domain-warped fBm, per block so they stay square.
-  vec3 openLook(vec2 uv, vec2 px, vec2 aspect) {
-    vec3 color = sampleSrc(uv);
+  vec3 openLook(vec2 uv, vec2 px, vec2 aspect, float zoom) {
+    vec3 color = sampleSrc(uv, zoom);
     float B = uCell * 2.0;
     vec2 blk = floor(px / B);
     vec2 blkUv = (blk + 0.5) * B / uPlane;
-    float amount = min(abs(uVelocity) * 2.0, 0.75);
+    float amount = min(abs(uVelocity) * 1.55, 0.72);
     float depth = -1.0;
-    // The fronts only exist above amount 0.1: at rest, skip the costly warped fBm entirely.
-    if (amount > 0.1) {
+    // The fronts only exist above amount 0.14: calm browsing and rest stay razor-clean.
+    if (amount > 0.14) {
       float wf = warped(blkUv * aspect * 2.4, uTime);
       // The edge moving first breaks first, in whatever direction the cards move.
       float lead = dot(blkUv - 0.5, uDir) + 0.5;
-      depth = min((amount - (0.1 + 0.6 * wf + 0.3 * lead)) / 0.28, 0.55);
-    }
-    // STIIL telescoping square transition during Focus/Gallery morphs or card opening.
-    if (uTrans > 0.02) {
-      color = stiilTransition(uv, px, color, uTrans);
+      depth = min((amount - (0.14 + 0.6 * wf + 0.3 * lead)) / 0.28, 0.55);
     }
     float z = clamp(depth, 0.0, 1.0);
     if (z < 0.001) return color;
 
     // 1. Pixelate: blocks switch on by ordered dither across the outer band.
     if (bayer4(blk) * 0.3 < z) {
-      color = sampleSrc(blkUv);
+      color = sampleSrc(blkUv, zoom);
       // Pixel sort while moving: some 2 px rows smear into sorted streaks behind the motion.
       // Sideways streaks only, so they fade out as the motion turns vertical.
       float sp = clamp(abs(uVelocity) * 4.0, 0.0, 1.0) * abs(uDir.x);
@@ -195,7 +158,7 @@ const fragment = /* glsl */ `
         float x = px.x * dir + off;
         float f = fract(x / L);
         float xs = (floor(x / L) * L - off + L * f * f * f) * dir;
-        vec3 sc = sampleSrc(vec2(xs, (row + 0.5) * 2.0) / uPlane);
+        vec3 sc = sampleSrc(vec2(xs, (row + 0.5) * 2.0) / uPlane, zoom);
         if (luma(sc) > 0.12) color = mix(sc, vec3(luma(sc)), 0.5) * (0.75 + 0.35 * f);
       }
     }
@@ -203,7 +166,7 @@ const fragment = /* glsl */ `
     vec2 dc = floor(px / uCell);
     float dz = (z - 0.3) / 0.45;
     if (dz > 0.0 && bayer4(dc + 2.0) * 0.94 + 0.03 < dz) {
-      float l = luma(sampleSrc((dc + 0.5) * uCell / uPlane)) * 1.7;
+      float l = luma(sampleSrc((dc + 0.5) * uCell / uPlane, zoom)) * 1.7;
       vec2 g = fract(px / uCell) * uCell;
       float inDot = step(g.x, uCell - 2.0) * step(g.y, uCell - 2.0);
       float on = step(bayer4(dc) * 0.92 + 0.06, l) * step(0.12, l); // shadows stay clean black
@@ -241,8 +204,9 @@ const fragment = /* glsl */ `
     float sp = clamp(abs(uVelocity) * 4.0, 0.0, 1.0);
     float open = smoothstep(0.0, 1.0, uActive);
 
-    // Edge warp, on every card: near the left / right edges the image refracts and stretches
-    // toward the edge, and the edge itself ripples. Both grow while the strip moves.
+    // Edge warp: liquid refraction on closed slices and during fast drags, relaxing smoothly
+    // to razor-sharp framing as the hero card locks into Focus.
+    float warpAmt = uWarp * mix(1.0, 0.12 + 0.58 * sp, open);
     float W = min(uPlane.x * 0.5, 70.0 * uScale);
     float ex = min(vUv.x, 1.0 - vUv.x) * uPlane.x;  // px to the nearest side edge
     float side = vUv.x < 0.5 ? -1.0 : 1.0;
@@ -250,19 +214,48 @@ const fragment = /* glsl */ `
     e *= e;
     float wn = noise(vec2(vUv.y * uPlane.y / (70.0 * uScale) + side * 9.0, uTime * 0.35));
     vec2 uv = vUv;
-    uv.x -= uWarp * side * e * (6.0 + 12.0 * sp) * uScale * (0.5 + wn) / uPlane.x;
-    uv.y += uWarp * e * (wn - 0.5) * (6.0 + 8.0 * sp) * uScale / uPlane.y;
-    // Ripple: the edge is cut along a slowly moving noise line, a few px deep.
-    float rip = noise(vec2(vUv.y * uPlane.y / (46.0 * uScale) + side * 3.0, uTime * 0.5 - side)) * (1.5 + 3.0 * sp) * uScale;
+    uv.x -= warpAmt * side * e * (6.0 + 12.0 * sp) * uScale * (0.5 + wn) / uPlane.x;
+    uv.y += warpAmt * e * (wn - 0.5) * (6.0 + 8.0 * sp) * uScale / uPlane.y;
+    // Ripple: organic noise edge on slices, settling crisp when the Focus card locks in.
+    float ripAmp = mix(1.5 + 3.0 * sp, 0.2 + 2.2 * sp, open);
+    float rip = noise(vec2(vUv.y * uPlane.y / (46.0 * uScale) + side * 3.0, uTime * 0.5 - side)) * ripAmp * uScale;
     float alpha = smoothstep(rip, rip + 1.2, ex);
 
+    // Subtle optical zoom settle: 1.065x on a closed slice eases smoothly to 1.000x at Focus lock,
+    // creating a calm cinema-aperture parallax as the frame widens.
+    float zoom = 1.0 + 0.065 * pow(1.0 - open, 2.0) + 0.035 * uTrans;
     vec2 px = uv * uPlane;
-    // Closed <-> open is a continuous crossfade, so a card coming into focus fades up from
-    // the dot grid instead of switching at a threshold.
+
     vec3 color;
-    if (open < 0.001) color = closedLook(px);
-    else if (open > 0.999) color = openLook(uv, px, aspect);
-    else color = mix(closedLook(px), openLook(uv, px, aspect), open);
+    if (open < 0.001) {
+      color = closedLook(px, zoom);
+    } else {
+      vec3 opened = openLook(uv, px, aspect, zoom);
+      // Darkroom-to-colour exposure lift + gentle vignette release while opening or morphing views.
+      float grade = open * (1.0 - 0.28 * uTrans);
+      if (grade < 0.999) {
+        float lum = luma(opened);
+        opened = mix(vec3(lum), opened, mix(0.28, 1.0, smoothstep(0.12, 0.92, grade)));
+        opened *= mix(0.42, 1.0, smoothstep(0.0, 0.88, grade));
+        vec2 vc = vUv - 0.5;
+        float vig = 1.0 - (1.0 - grade) * 0.38 * dot(vc, vc) * 4.0;
+        opened *= clamp(vig, 0.58, 1.0);
+      }
+      if (open > 0.999) {
+        color = opened;
+      } else {
+        // Soft centre-out optical aperture dissolve from the 3 px stipple into crisp image.
+        float cx = abs(vUv.x - 0.5) * 2.0;
+        float revealMix = smoothstep(cx * 0.35, cx * 0.35 + 0.45, open * 0.80);
+        color = mix(closedLook(px, zoom), opened, revealMix);
+      }
+      // Subtle 1 px architectural hairline on the settled Focus card so dark frames stay crisp.
+      if (uPad <= 0.0) {
+        vec2 bDist = min(vUv, 1.0 - vUv) * uPlane;
+        float border = 1.0 - smoothstep(0.4, 1.35, min(bDist.x, bDist.y));
+        color = mix(color, C_HI, border * 0.11 * open * open * (1.0 - 0.5 * sp));
+      }
+    }
 
     alpha *= uAlpha;
     gl_FragColor = vec4(color * alpha, alpha) * (1.0 - mark) + vec4(C_HI * mark, mark);
@@ -318,8 +311,6 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
   const stillsCount = root.querySelector<HTMLElement>('[data-stills-count]')!;
   const views = root.querySelector<HTMLElement>('[data-views]')!;
   const viewsBar = root.querySelector<HTMLElement>('[data-views-bar]');
-  const timeline = root.querySelector<HTMLElement>('[data-timeline]')!;
-  const cells = [...timeline.querySelectorAll<HTMLElement>('[data-cell]')];
   const n = items.length;
 
   // Cards are axis-aligned rectangles, so MSAA buys nothing; a 1.5 DPR cap keeps the fill
@@ -592,9 +583,9 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     const activeW = Math.min(width * (isNarrow ? 0.86 : 0.58), height * 1.45);
     // Taller windows get a taller card (4 : 3 on wide screens, up to ≈ 4 : 5 on square-ish ones).
     const tall = Math.min(Math.max((height / width) * 0.95, 0.8), 1.25);
-    // The card fills the space between the HUD and the caption + timeline.
+    // The card fills the space between the HUD and the bottom caption.
     const top = isNarrow ? 92 : 104;
-    const bottom = isNarrow ? 184 : 196;
+    const bottom = isNarrow ? 156 : 164;
     const room = Math.max(160, height - top - bottom);
     const rowH = Math.min(room, activeW * (isNarrow ? 1.3 : tall));
     const y = height / 2 - (top + room / 2);
@@ -655,7 +646,7 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     u.uHalfW!.value = width / 2;
     L = layout();
     ensurePool(2 * L.reach + 6);
-    tagLayer.style.setProperty('--tag-max', `${Math.max(0, L.rowH - 24)}px`);
+    tagLayer.style.setProperty('--tag-max', `${Math.max(0, L.rowH * 0.9 - 24)}px`);
   };
 
   const mod = (a: number, b: number) => ((a % b) + b) % b;
@@ -757,7 +748,7 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     }
   };
 
-  /** Focus place of slot s: the open card in the middle, thin slices either side. */
+  /** Focus place of slot s: the open card in the middle, sleek slices either side. */
   const place = (s: number) => {
     const d = s - current;
     const a = Math.abs(d);
@@ -765,8 +756,10 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     const x = Math.sign(d) * (a < 1 ? a * first : first + (a - 1) * (L.sliceW + L.gap));
     const item = itemOf(s);
     const [ow, oh] = openSize(item);
-    const w = a < 1 ? mix(ow, L.sliceW, smooth(a)) : L.sliceW;
-    const h = a < 1 ? mix(oh, L.rowH, smooth(a)) : L.rowH;
+    const sliceH = L.rowH * 0.9;
+    const t = a < 1 ? smooth(a) : 1;
+    const w = a < 1 ? mix(ow, L.sliceW, t) : L.sliceW;
+    const h = a < 1 ? mix(oh, sliceH, t) : sliceH;
     return { d, item, x, y: L.y, w, h };
   };
   interface Hit {
@@ -806,7 +799,6 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     }
     prevSlot = Math.round(current);
     counter.textContent = pad(index + 1);
-    cells.forEach((c, i) => c.classList.toggle('is-now', i === index));
 
     // Swap the clip after the strip settles a little.
     videoReady = false;
@@ -1050,13 +1042,6 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     if (!li) return;
     goTo(Number(li.dataset.i));
   });
-  timeline.addEventListener('click', (e) => {
-    const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-cell]');
-    if (!cell) return;
-    cell.blur();
-    goTo(Number(cell.dataset.cell));
-    touched();
-  });
   /** Move the strip to a work, the short way round. */
   function goTo(index: number) {
     const now = Math.round(current);
@@ -1141,7 +1126,7 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     // Focus: snap to the nearest card after 220 ms idle; the spring makes the move smooth.
     // Tighter while dragging so the strip stays under the finger, softer otherwise.
     if (now - lastInput > 220 && dragX === null) target = snap(target);
-    const k = dragX === null ? 0.022 : 0.14;
+    const k = dragX === null ? 0.026 : 0.14;
     [current, speed] = spring(current, target, speed, k, dt);
     shaderVel = mix(shaderVel, speed, 1 - Math.pow(0.82, dt));
     // Gallery: the same spring per axis, no snapping; the soft one is the throw's glide.
@@ -1197,16 +1182,18 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
     setActive(itemOf(Math.round(current)));
 
     // Caption follows the centred card opening: as its vertical name tag fades, the
-    // horizontal title rises in, then the info line; closing plays it backwards.
+    // horizontal title rises in cleanly, then the info line; closing plays it backwards.
     const open = 1 - clamp(Math.abs(current - Math.round(current)) * 2, 0, 1);
-    const q = Math.round(smooth(clamp((open - 0.45) / 0.4, 0, 1)) * fA * 50) / 50;
-    const metaVis = Math.round(smooth(clamp((open - 0.65) / 0.35, 0, 1)) * fA * 50) / 50;
-    if (q * 100 + metaVis !== captionShown) {
-      captionShown = q * 100 + metaVis;
+    const tEase = 1 - Math.pow(1 - clamp((open - 0.35) / 0.5, 0, 1), 3);
+    const mEase = 1 - Math.pow(1 - clamp((open - 0.55) / 0.45, 0, 1), 3);
+    const q = Math.round(tEase * fA * 200) / 200;
+    const metaVis = Math.round(mEase * fA * 200) / 200;
+    if (q * 1000 + metaVis !== captionShown) {
+      captionShown = q * 1000 + metaVis;
       captionTitle.style.opacity = String(q);
-      captionTitle.style.transform = `translate3d(0, ${((1 - q) * 10).toFixed(1)}px, 0)`;
+      captionTitle.style.transform = `translate3d(0, ${((1 - q) * 14).toFixed(1)}px, 0)`;
       captionMetaRow.style.opacity = String(metaVis);
-      captionMetaRow.style.transform = `translate3d(0, ${((1 - metaVis) * 6).toFixed(1)}px, 0)`;
+      captionMetaRow.style.transform = `translate3d(0, ${((1 - metaVis) * 8).toFixed(1)}px, 0)`;
     }
     const lq = Math.round(gA * 50) / 50;
     if (lq !== labelShown) {
@@ -1278,10 +1265,9 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
       card.bend = narrow() ? 0.1 : 0.2;
       card.scale = 1;
       card.cell = 5;
-      card.active = 1 - clamp(Math.abs(p.d) * 2, 0, 1);
-      // STIIL telescoping dissolve blooms only while a card is opening/closing or morphing views.
-      const openWave = Math.sin(card.active * Math.PI);
-      card.trans = clamp(openWave * 0.65 + viewWave * 0.85, 0, 0.95);
+      // Continuous optical reveal synchronized with card widening (starts at |d| = 0.88).
+      card.active = clamp((0.88 - Math.abs(p.d)) / 0.88, 0, 1);
+      card.trans = clamp(viewWave * 0.75, 0, 0.75);
       const isVideo = card.item === videoFor && Math.abs(p.d) < 0.5 && videoReady;
       card.videoMix = mix(card.videoMix, isVideo ? 1 : 0, 1 - Math.pow(0.88, dt));
 
@@ -1340,7 +1326,7 @@ export async function mountSlider(root: HTMLElement, items: SliderItem[], stills
           card.mesh.scale.set(w, h, 1);
           card.plane = [w, h];
           card.alpha = gA * g.fade * smooth(lf);
-          card.trans = clamp(viewWave * 0.85 + (1 - lf) * 0.45, 0, 0.9);
+          card.trans = clamp(viewWave * 0.75 + (1 - lf) * 0.35, 0, 0.85);
           card.rowY = y;
           card.bend = -0.06; // a slight convex foreshortening of each card
           card.scale = 0.5 * g.k;
