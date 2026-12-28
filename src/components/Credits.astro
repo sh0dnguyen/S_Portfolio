@@ -1,10 +1,13 @@
 ---
 import { handleUrl } from '../lib/works';
+import { SITE } from '../site';
 
 interface Props {
   credits: { role: string; name: string }[];
 }
 const { credits } = Astro.props;
+/** Shod's own lines stand out, so a visitor sees what was theirs. */
+const own = `@${SITE.instagram}`;
 ---
 
 <dl class="credits">
@@ -13,7 +16,7 @@ const { credits } = Astro.props;
       // "A, @b, @c" → each @handle links on its own, plain names stay text.
       const parts = name.split(/\s*,\s*/);
       return (
-        <div class="row">
+        <div class:list={['row', parts.includes(own) && 'is-own']}>
           <dt class="mono muted">{role}</dt>
           <dd>
             {parts.map((part, i) => {
@@ -22,7 +25,7 @@ const { credits } = Astro.props;
                 <>
                   {i > 0 && ', '}
                   {href ? (
-                    <a href={href} target="_blank" rel="noopener">
+                    <a class:list={[part === own && 'own']} href={href} target="_blank" rel="noopener">
                       {part} <span aria-hidden="true">↗</span>
                     </a>
                   ) : (
@@ -49,6 +52,17 @@ const { credits } = Astro.props;
     padding-block: var(--s-3);
     border-top: 1px solid var(--line);
     align-items: baseline;
+  }
+  .row dd {
+    margin: 0;
+    color: var(--muted);
+  }
+  .is-own dt,
+  .own {
+    color: var(--text);
+  }
+  .own {
+    font-weight: 500;
   }
   .row:last-child {
     border-bottom: 1px solid var(--line);

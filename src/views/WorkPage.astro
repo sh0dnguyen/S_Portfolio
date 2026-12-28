@@ -53,15 +53,18 @@ const description =
   t(lang, 'work.metaDescription', { title: work.title, year: String(d.year), role: d.role.join(', ') });
 const site = Astro.site ?? new URL(Astro.url.origin);
 
+// Role leads the sheet on its own; these are the small cells under it.
 const meta = [
-  { k: t(lang, 'work.role'), v: d.role.join(', ') },
+  { k: t(lang, 'work.artist'), v: d.artist },
+  { k: t(lang, 'work.director'), v: d.director },
+  { k: t(lang, 'work.client'), v: d.client },
   { k: t(lang, 'work.tools'), v: d.tools.join(', ') },
-  { k: t(lang, 'work.year'), v: String(d.year) },
   { k: t(lang, 'work.category'), v: d.category.join(', ') },
-  d.artist && { k: t(lang, 'work.artist'), v: d.artist },
-  d.director && { k: t(lang, 'work.director'), v: d.director },
-  d.client && { k: t(lang, 'work.client'), v: d.client },
-].filter((m): m is { k: string; v: string } => Boolean(m && m.v));
+  { k: t(lang, 'work.year'), v: String(d.year) },
+].filter((m): m is { k: string; v: string } => Boolean(m.v));
+// Stills share equal cells; columns are picked so the last row has no hole (5, 7… aside).
+const count = work.stills.length;
+const stillCols = count === 1 ? 1 : count % 3 === 0 ? 3 : 2;
 
 const jsonLd = {
   '@context': 'https://schema.org',
@@ -127,27 +130,41 @@ const jsonLd = {
       })(document.querySelector('.work'), document.querySelector('.work-cover'));
     </script>
 
-    <div class="work-body container reveal">
-      <dl class="work-meta">
-        {
-          meta.map((m) => (
-            <div>
-              <dt class="mono muted">{m.k}</dt>
-              <dd>
-                {handleUrl(m.v) ? (
-                  <a href={handleUrl(m.v)!} target="_blank" rel="noopener">
-                    {m.v} <span aria-hidden="true">↗</span>
-                  </a>
-                ) : (
-                  m.v
-                )}
-              </dd>
-            </div>
-          ))
-        }
-      </dl>
-      <div class="work-text">
-        <Content />
+    <div class="sheet container reveal">
+      <div class="grid">
+        <dl class="cell role">
+          <dt class="mono muted">{t(lang, 'work.role')}</dt>
+          {d.role.map((r) => <dd>{r}</dd>)}
+        </dl>
+        <div class="cell work-text">
+          <Content />
+        </div>
+        <dl class="facts">
+          {
+            meta.map((m) => (
+              <div class="cell">
+                <dt class="mono muted">{m.k}</dt>
+                <dd>
+                  {m.v.split(/\s*,\s*/).map((part, i) => {
+                    const href = handleUrl(part);
+                    return (
+                      <>
+                        {i > 0 && ', '}
+                        {href ? (
+                          <a href={href} target="_blank" rel="noopener">
+                            {part} <span aria-hidden="true">↗</span>
+                          </a>
+                        ) : (
+                          part
+                        )}
+                      </>
+                    );
+                  })}
+                </dd>
+              </div>
+            ))
+          }
+        </dl>
       </div>
     </div>
 
@@ -158,14 +175,13 @@ const jsonLd = {
             <span class="n">{num('stills')}</span>
             {t(lang, 'work.stills')}
           </h2>
-          <div class="stills">
+          <div class="grid stills" style={`--cols: ${stillCols}`}>
             {work.stills.map((img, i) => {
               const stillAlt = `${work.title} — ${t(lang, 'work.stills')} ${i + 1}`;
               return (
                 <button
                   type="button"
-                  class="still reveal"
-                  style={`aspect-ratio: ${img.width} / ${img.height}`}
+                  class:list={['cell', 'still', 'reveal', img.width / img.height < 1.4 && 'is-whole']}
                   aria-label={t(lang, 'work.openStill', { index: i + 1, total: work.stills.length })}
                   data-still-trigger
                   data-still-src={fullStills[i]!.src}
@@ -177,7 +193,7 @@ const jsonLd = {
                     src={img}
                     alt={stillAlt}
                     widths={[640, 1024, 1600, 2400]}
-                    sizes={i % 3 === 0 ? HERO_SIZES : '(min-width: 1440px) 680px, (min-width: 900px) 50vw, 100vw'}
+                    sizes={stillCols === 1 ? HERO_SIZES : `(min-width: 1440px) ${Math.round(1376 / stillCols)}px, (min-width: 720px) ${Math.round(96 / stillCols)}vw, 100vw`}
                     loading="lazy"
                   />
                   <span class="still-cue mono" aria-hidden="true">
@@ -265,7 +281,9 @@ const jsonLd = {
     text-decoration: none;
   }
   .work-title {
-    font-size: var(--step-4);
+    font-size: clamp(2.5rem, 8.4vw, 7.5rem);
+    letter-spacing: -0.05em;
+    line-height: 1;
     text-transform: uppercase;
     /* the one deliberate break: the title runs slightly past the text column */
     margin-left: -0.04em;
@@ -281,44 +299,70 @@ const jsonLd = {
     background: var(--bg);
   }
 
-  .work-body {
+  /* One hairline grid, as on Showcase: the container draws top + left, each cell right + bottom. */
+  .grid {
     display: grid;
-    gap: var(--s-7);
-    margin-top: var(--s-7);
+    grid-template-columns: minmax(0, 1fr);
+    border: solid var(--line);
+    border-width: 1px 0 0 1px;
   }
-  @media (min-width: 900px) {
-    .work-body {
-      grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
-      gap: var(--s-8);
-      align-items: start;
-    }
+  .cell {
+    border: solid var(--line);
+    border-width: 0 1px 1px 0;
+    padding: var(--s-4);
   }
-  .work-meta {
-    display: grid;
-    align-content: start;
+  .sheet {
+    margin-top: var(--s-5);
   }
-  .work-meta > div {
-    display: grid;
-    grid-template-columns: minmax(6.5rem, auto) 1fr;
-    align-items: baseline;
-    gap: var(--s-4);
-    padding-block: var(--s-3);
-    border-top: 1px solid var(--line);
-  }
-  .work-meta > div:last-child {
-    border-bottom: 1px solid var(--line);
-  }
-  .work-meta dd {
+  .sheet dl,
+  .sheet dd {
     margin: 0;
   }
+  .role dt {
+    margin-bottom: var(--s-4);
+  }
+  .role dd {
+    font-size: var(--step-2);
+    font-weight: 500;
+    letter-spacing: var(--tracking-display);
+    line-height: 1.2;
+  }
   .work-text {
-    max-width: 54ch;
-    font-size: var(--step-0);
-    line-height: var(--leading-body);
-    padding-top: var(--s-3);
+    font-size: var(--step-1);
+    line-height: 1.5;
+  }
+  .work-text :global(p) {
+    max-width: 48ch;
   }
   .work-text :global(p + p) {
     margin-top: 1em;
+  }
+  /* Three to six facts: cells stretch, so every row is full. */
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .facts .cell {
+    flex: 1 1 140px;
+    display: grid;
+    gap: var(--s-2);
+    align-content: start;
+    overflow-wrap: anywhere;
+  }
+  @media (min-width: 720px) {
+    .sheet .grid {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    }
+    .facts {
+      grid-column: 1 / -1;
+    }
+    .role,
+    .work-text {
+      padding-block: var(--s-5) var(--s-7);
+    }
+    .facts .cell {
+      flex-basis: 180px;
+    }
   }
 
   .work-section {
@@ -329,44 +373,36 @@ const jsonLd = {
     margin-bottom: var(--s-5);
   }
 
-  .stills {
-    display: grid;
-    gap: var(--gutter);
-  }
-  @media (min-width: 900px) {
+  @media (min-width: 720px) {
     .stills {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    /* every third still runs full width */
-    .still:nth-child(3n + 1) {
-      grid-column: 1 / -1;
+      grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
     }
   }
   .still {
     position: relative;
     display: block;
     width: 100%;
-    padding: 0;
-    overflow: hidden;
-    background: var(--raised);
-    border: 1px solid var(--line);
     cursor: zoom-in;
-    transition:
-      border-color var(--t-fast) var(--ease),
-      transform 120ms var(--ease);
+    transition: background var(--t-fast) var(--ease);
   }
   .still:is(:hover, :focus-visible) {
-    border-color: var(--line-strong);
+    background: var(--raised);
   }
   .still :global(img) {
     display: block;
     width: 100%;
     height: auto;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+  }
+  /* Square and tall art is shown whole. */
+  .still.is-whole :global(img) {
+    object-fit: contain;
   }
   .still-cue {
     position: absolute;
-    right: var(--s-3);
-    bottom: var(--s-3);
+    right: calc(var(--s-4) + var(--s-3));
+    bottom: calc(var(--s-4) + var(--s-3));
     padding: 2px var(--s-2);
     background: rgb(12 12 12 / 0.78);
     border: 1px solid var(--line-strong);
