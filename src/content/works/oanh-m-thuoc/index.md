@@ -27,7 +27,6 @@ breakdown:
 breakdown_videos:
   - { video: ./breakdown/video_01.mp4, poster: ./breakdown/video_01_poster.jpg, label: "Clay" }
   - { video: ./breakdown/video_02.mp4, poster: ./breakdown/video_02_poster.jpg, label: "Ambient occlusion" }
-  - { video: ./breakdown/video_03.mp4, poster: ./breakdown/video_03_poster.jpg, label: "Diffuse color" }
 
 # From @shod.fx / @_nav.dar Instagram post (Jul 29, 2026).
 credits:
