@@ -28,7 +28,7 @@ export interface Work {
   /** Undefined for still-only works (cover artworks): pages show the cover instead. */
   clip?: { mp4: string; webm?: string };
   stills: ImageMetadata[];
-  breakdown: { before: ImageMetadata; after: ImageMetadata; label: string }[];
+  breakdown: { before: ImageMetadata; after: ImageMetadata; label: string; before_label?: string }[];
   breakdownVideos: { mp4: string; webm?: string; poster: ImageMetadata; label: string }[];
   /** The VI entry when lang is "vi" (for its rendered body). */
   viEntry?: CollectionEntry<'worksVi'>;

@@ -42,7 +42,15 @@ const works = defineCollection({
       draft: z.boolean().default(false),
       summary: z.string().optional(),
       breakdown: z
-        .array(z.object({ before: image(), after: image(), label: z.string() }))
+        .array(
+          z.object({
+            before: image(),
+            after: image(),
+            label: z.string(),
+            /** What the left side is, when it is not a plate: "Clay", "Previs"… */
+            before_label: z.string().optional(),
+          }),
+        )
         .default([]),
       /**
        * Breakdown videos, instead of or next to the before / after pairs: ≤ 60 s, no audio, ≤ 8 MB

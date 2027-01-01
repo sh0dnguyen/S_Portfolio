@@ -11,15 +11,23 @@ client: "@antiantiart_"
 # youtube: "https://youtu.be/<id>"   # waiting for the official MCK YouTube MV link
 
 cover: ./cover.jpg
-# No clip yet: add `clip: ./clip.mp4` once clip.mp4 and clip.webm are here.
+clip: ./clip.mp4                 # first 2.3 s of the shot
 
 featured: true
 order: 5
-draft: false                     # temporary cover & stills from IG until local masters replace them
+draft: false
 
 summary: "CGI and VFX for the CLONE shot in MCK's “OANH M = THUOC” music video, produced with Antiantiart / AAA Postproduction."
 
-breakdown: []
+# Stills are frames of the final 4K render.
+breakdown:
+  - { before: ./breakdown/01_plate.jpg, after: ./breakdown/01_final.jpg, before_label: "Clay", label: "Clay to final, close" }
+  - { before: ./breakdown/02_plate.jpg, after: ./breakdown/02_final.jpg, before_label: "Clay", label: "Clay to final, wide" }
+
+breakdown_videos:
+  - { video: ./breakdown/video_01.mp4, poster: ./breakdown/video_01_poster.jpg, label: "Clay" }
+  - { video: ./breakdown/video_02.mp4, poster: ./breakdown/video_02_poster.jpg, label: "Ambient occlusion" }
+  - { video: ./breakdown/video_03.mp4, poster: ./breakdown/video_03_poster.jpg, label: "Diffuse color" }
 
 # From @shod.fx / @_nav.dar Instagram post (Jul 29, 2026).
 credits:

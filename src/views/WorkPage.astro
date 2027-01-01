@@ -223,7 +223,7 @@ const jsonLd = {
               </figure>
             ))}
             {work.breakdown.map((b) => (
-              <BeforeAfter before={b.before} after={b.after} label={b.label} lang={lang} />
+              <BeforeAfter before={b.before} after={b.after} label={b.label} beforeLabel={b.before_label} lang={lang} />
             ))}
           </div>
         </section>

@@ -7,9 +7,12 @@ interface Props {
   before: ImageMetadata;
   after: ImageMetadata;
   label: string;
+  /** Name of the left side when it is not a plate. */
+  beforeLabel?: string;
   lang: Lang;
 }
-const { before, after, label, lang } = Astro.props;
+const { before, after, label, beforeLabel, lang } = Astro.props;
+const left = beforeLabel ?? t(lang, 'ba.before');
 const sizes = '(min-width: 1440px) 1376px, calc(100vw - 2 * var(--edge))';
 ---
 
@@ -17,10 +20,10 @@ const sizes = '(min-width: 1440px) 1376px, calc(100vw - 2 * var(--edge))';
   <div class="ba-stage" style="--pos: 50%">
     <Image src={after} alt={`${label} — ${t(lang, 'ba.after')}`} widths={[800, 1400, 2000]} {sizes} loading="lazy" />
     <div class="ba-before">
-      <Image src={before} alt={`${label} — ${t(lang, 'ba.before')}`} widths={[800, 1400, 2000]} {sizes} loading="lazy" />
+      <Image src={before} alt={`${label} — ${left}`} widths={[800, 1400, 2000]} {sizes} loading="lazy" />
     </div>
     <span class="ba-line" aria-hidden="true"></span>
-    <span class="ba-tag ba-tag--l mono" aria-hidden="true">{t(lang, 'ba.before')}</span>
+    <span class="ba-tag ba-tag--l mono" aria-hidden="true">{left}</span>
     <span class="ba-tag ba-tag--r mono" aria-hidden="true">{t(lang, 'ba.after')}</span>
     <input
       class="ba-range"
@@ -29,7 +32,7 @@ const sizes = '(min-width: 1440px) 1376px, calc(100vw - 2 * var(--edge))';
       max="100"
       value="50"
       step="1"
-      aria-label={`${t(lang, 'ba.slider')}: ${label}`}
+      aria-label={beforeLabel ? label : `${t(lang, 'ba.slider')}: ${label}`}
     />
   </div>
   <figcaption class="mono muted">{label}</figcaption>
